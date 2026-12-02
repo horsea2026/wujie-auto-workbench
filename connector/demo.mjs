@@ -1,0 +1,357 @@
+// 演示店铺：一家虚构的店，花费随时间增长，能接受改预算和启停。
+// 用途：没有真实店铺或不想动真实店铺时，照样能把“采数 → 规则 → 动作 → 回读”跑通。
+// 所有数据都是编出来的，状态保存在 data/demo-store.json。
+
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname } from "node:path";
+import { DEFAULT_CONFIG, mergeConfig, check } from "./guard.mjs";
+
+const FILE = fileURLToPath(new URL("../data/demo-store.json", import.meta.url));
+const round = n => Math.round(n * 100) / 100;
+const ratio = (a, b) => (b > 0 ? round(a / b) : null);
+
+/** 北京时间的日期和当天已过去的小时数。 */
+export function shanghai(now = new Date()) {
+  const t = new Date(now.getTime() + 8 * 3600_000);
+  return { date: t.toISOString().slice(0, 10), hours: t.getUTCHours() + t.getUTCMinutes() / 60 + t.getUTCSeconds() / 3600 };
+}
+
+// 固定种子的伪随机，保证每台电脑生成的演示数据一样。
+function rng(seed) {
+  let s = 0;
+  for (const ch of String(seed)) s = (s * 31 + ch.charCodeAt(0)) >>> 0;
+  return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+}
+
+const ITEMS = [
+  ["880001", "旅行U型枕 记忆棉护颈"], ["880002", "桌面纸巾盒 轻奢收纳"], ["880003", "便携保温杯 500ml"],
+  ["880004", "车载香薰 出风口夹"], ["880005", "折叠收纳箱 大号"], ["880006", "硅胶厨房铲勺套装"],
+];
+const SCENES = { keyword: "关键词推广", audience: "人群推广", video: "超级短视频", site: "货品全站推广", live: "超级直播" };
+
+function seedPlans() {
+  const plans = [];
+  // [渠道, 数量, 表现档位列表]：good 好计划 / mid 一般 / bad 差计划
+  const layout = [["keyword", 8], ["audience", 6], ["video", 2], ["site", 1], ["live", 1]];
+  // dead：只花钱、没有加购也没有成交，用来演示自动关闭
+  const grades = ["good", "good", "mid", "dead", "bad", "bad", "mid", "good"];
+  let n = 0;
+  for (const [channel, count] of layout) {
+    for (let i = 0; i < count; i++) {
+      const id = String(70010001 + n);
+      const r = rng(id);
+      const grade = grades[n % grades.length];
+      const item = ITEMS[n % ITEMS.length];
+      const budget = [100, 150, 200, 300, 500][Math.floor(r() * 5)];
+      plans.push({
+        channel, plan_id: id, plan_name: `${item[1].split(" ")[0]}-${SCENES[channel]}-${i + 1}`,
+        scene_name: SCENES[channel], status: n % 9 === 8 ? "pause" : "start", budget,
+        grade,
+        // 每小时基础花费：好计划烧得快（容易下午断流），差计划也在烧（空烧）
+        rate: round(budget * (grade === "good" ? 0.11 : grade === "mid" ? 0.06 : grade === "dead" ? 0.04 : 0.07) * (0.8 + r() * 0.4)),
+        cart_cost: round(grade === "good" ? 3 + r() * 2 : grade === "mid" ? 6 + r() * 3 : 22 + r() * 18),
+        roi: round(grade === "good" ? 5 + r() * 3 : grade === "mid" ? 2.5 + r() * 2 : 0.5 + r() * 1.2),
+        dead: grade === "dead",
+        cpc: round(grade === "good" || grade === "mid" ? 0.6 + r() * 1.2 : 2.2 + r() * 1.3),
+        spend: 0,
+        units: Array.from({ length: 2 + Math.floor(r() * 3) }, (_, u) => {
+          const it = ITEMS[(n + u) % ITEMS.length];
+          return { unit_id: `${id}${u + 1}`, unit_name: `${it[1].split(" ")[0]}-单元${u + 1}`, item_id: it[0], item_name: it[1], status: "start", share: 0.5 + r() };
+        }),
+      });
+      n++;
+    }
+  }
+  return plans;
+}
+
+function load() {
+  if (existsSync(FILE)) return JSON.parse(readFileSync(FILE, "utf8"));
+  const { date, hours } = shanghai();
+  const state = { date, ticked_hours: 0, plans: seedPlans(), config: structuredClone(DEFAULT_CONFIG), daily_increase: { date, used: 0 } };
+  // 首次打开时把今天已过去的时间补上，页面一上来就有数据
+  advance(state, date, hours);
+  return state;
+}
+
+function save(state) {
+  mkdirSync(dirname(FILE), { recursive: true });
+  writeFileSync(FILE, JSON.stringify(state));
+}
+
+// 一天内的流量曲线：凌晨低，中午和晚上高。
+const curve = h => (h < 7 ? 0.25 : h < 11 ? 0.9 : h < 14 ? 1.3 : h < 19 ? 1.0 : h < 23 ? 1.5 : 0.7);
+
+function advance(state, date, hours) {
+  if (state.date !== date) {
+    state.date = date; state.ticked_hours = 0;
+    for (const p of state.plans) p.spend = 0;
+  }
+  if (state.daily_increase.date !== date) state.daily_increase = { date, used: 0 };
+  const step = 1 / 12; // 5 分钟一步
+  for (let h = state.ticked_hours; h + step <= hours; h += step) {
+    for (const p of state.plans) {
+      if (p.status !== "start" || !p.units.some(u => u.status === "start")) continue;
+      p.spend = round(Math.min(p.budget ?? Infinity, p.spend + p.rate * curve(h) * step));
+    }
+    state.ticked_hours = h + step;
+  }
+}
+
+function open() {
+  const state = load();
+  const { date, hours } = shanghai();
+  advance(state, date, hours);
+  save(state);
+  return state;
+}
+
+function metrics(spend, p) {
+  const cart_count = p.dead ? 0 : Math.floor(spend / p.cart_cost);
+  const gmv = p.dead ? 0 : round(spend * p.roi);
+  const clicks = Math.floor(spend / p.cpc);
+  return {
+    spend: round(spend), impressions: clicks * 28, clicks, cart_count, cart_cost: ratio(spend, cart_count),
+    orders: Math.floor(gmv / 59), gmv, roi: ratio(gmv, spend), cpc: ratio(spend, clicks),
+    // 直接加购、直接成交：点了广告的这个商品本身带来的那部分
+    cart_direct: Math.floor(cart_count * 0.7), orders_direct: Math.floor(Math.floor(gmv / 59) * 0.8),
+  };
+}
+
+const planRow = p => ({
+  channel: p.channel, plan_id: p.plan_id, plan_name: p.plan_name, scene_name: p.scene_name,
+  status: p.status, budget: p.budget, ...metrics(p.spend, p),
+});
+
+function unitRows(p) {
+  const total = p.units.reduce((s, u) => s + u.share, 0);
+  return p.units.map(u => ({
+    channel: p.channel, plan_id: p.plan_id, unit_id: u.unit_id, unit_name: u.unit_name,
+    item_id: u.item_id, item_name: u.item_name, status: u.status,
+    ...metrics(p.spend * u.share / total, p),
+  }));
+}
+
+function sumChannels(rows) {
+  const map = new Map();
+  for (const r of rows) {
+    const c = map.get(r.channel) ?? { channel: r.channel, spend: 0, cart_count: 0, gmv: 0 };
+    c.spend += r.spend; c.cart_count += r.cart_count; c.gmv += r.gmv;
+    map.set(r.channel, c);
+  }
+  return [...map.values()].map(c => ({ ...c, spend: round(c.spend), gmv: round(c.gmv), cart_cost: ratio(c.spend, c.cart_count), roi: ratio(c.gmv, c.spend) }));
+}
+
+/** 某个历史日的全天数据：用种子生成，同一天每次结果相同。 */
+function historyDay(p, date) {
+  const r = rng(p.plan_id + date);
+  const spend = round(Math.min(p.budget ?? 9999, p.rate * 14 * (0.6 + r() * 0.6)));
+  return metrics(spend, { ...p, roi: p.roi * (0.8 + r() * 0.4), cart_cost: p.cart_cost * (0.8 + r() * 0.4) });
+}
+
+function days(start, end) {
+  const out = [];
+  for (let t = Date.parse(start + "T00:00:00Z"); t <= Date.parse(end + "T00:00:00Z") && out.length < 30; t += 86400_000)
+    out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+
+/**
+ * 把每条计划一天的数据摊到各小时，再按渠道汇总。
+ * 花费按流量曲线摊；每小时的加购成本和投产比各自上下浮动，所以不同小时的表现不一样，
+ * 但一天加起来仍等于计划当天的合计。upto 是今天已经过去的小时数（历史日传 24）。
+ */
+function channelHours(state, date, upto) {
+  const cells = new Map(); // "渠道:小时" → 未取整的累计
+  const add = (channel, hour, spend, cart, gmv) => {
+    for (const ch of [channel, "account"]) {
+      const c = cells.get(ch + ":" + hour) ?? { channel: ch, hour, spend: 0, cart: 0, gmv: 0 };
+      c.spend += spend; c.cart += cart; c.gmv += gmv;
+      cells.set(ch + ":" + hour, c);
+    }
+  };
+  const last = Math.min(23, Math.floor(upto));
+  for (const p of state.plans) {
+    const day = date === state.date ? metrics(p.spend, p) : historyDay(p, date);
+    const r = rng(p.plan_id + date + "hours");
+    const hours = [];
+    for (let h = 0; h <= last; h++) {
+      const w = curve(h) * Math.min(1, upto - h) * (0.75 + r() * 0.5);
+      hours.push({ h, w, cart: w / (0.7 + r() * 0.6), gmv: w * (0.5 + r()) });
+    }
+    const total = k => hours.reduce((sum, x) => sum + x[k], 0) || 1;
+    const tw = total("w"), tc = total("cart"), tg = total("gmv");
+    for (const x of hours) add(p.channel, x.h, day.spend * x.w / tw, day.cart_count * x.cart / tc, day.gmv * x.gmv / tg);
+  }
+  // 加购数是整数：按累计值取整再相减，保证各小时相加等于全天合计
+  const rows = [], carry = new Map();
+  for (const c of [...cells.values()].sort((a, b) => a.hour - b.hour)) {
+    const before = carry.get(c.channel) ?? 0, after = before + c.cart;
+    carry.set(c.channel, after);
+    rows.push({ channel: c.channel, hour: c.hour, spend: round(c.spend), cart_count: Math.round(after) - Math.round(before), gmv: round(c.gmv) });
+  }
+  return rows;
+}
+
+const stamp = state => ({ collected_at: new Date().toISOString(), biz_date: state.date });
+
+function currentOf(state, action) {
+  const plan = state.plans.find(p => p.plan_id === String(action.plan_id));
+  if (!plan) return { plan: null };
+  if (action.type === "set_budget") return { plan, current: plan.budget };
+  if (action.type.endsWith("_plan")) return { plan, current: plan.status };
+  const unit = plan.units.find(u => u.unit_id === String(action.unit_id));
+  return { plan, unit, current: unit?.status ?? null };
+}
+
+function receipt(action, fields) {
+  return { id: action.id, before: null, after: null, readback_at: null, ...fields };
+}
+
+export const demo = {
+  async status() {
+    const state = open();
+    return {
+      mode: "demo", ok: true, code: "OK",
+      shop: { name: "演示旗舰店（虚构数据）", member_id: "0000000000" },
+      license: { valid: true, expires_at: null },
+      config: state.config, daily_increase_used: state.daily_increase.used,
+    };
+  },
+  async collectPlans() {
+    const state = open();
+    const rows = state.plans.map(planRow);
+    return { ...stamp(state), rows, channels: sumChannels(rows) };
+  },
+  async collectUnits(options = {}) {
+    const state = open();
+    const ids = options.plan_ids?.map(String);
+    return { ...stamp(state), rows: state.plans.filter(p => !ids || ids.includes(p.plan_id)).flatMap(unitRows) };
+  },
+  // 历史日报明细：日期 × 计划 × 单元 × 商品。计划日报、单元日报、商品日报都从这一份汇总出来。
+  async collectDailyReport({ start, end }) {
+    const state = open();
+    if (Date.parse(end) - Date.parse(start) > 29 * 86400_000) throw new Error("一次最多查 30 天");
+    const list = days(start, end);
+    if (end >= state.date) throw new Error("历史数据不含今天，结束日期最晚是昨天");
+    const keys = ["cart_count", "orders", "impressions", "clicks", "cart_direct", "orders_direct"];
+    const rows = [];
+    for (const date of list) for (const p of state.plans) {
+      const day = historyDay(p, date); const total = p.units.reduce((s, u) => s + u.share, 0);
+      for (const u of p.units) {
+        const k = u.share / total;
+        rows.push({ biz_date: date, channel: p.channel, plan_id: p.plan_id, plan_name: p.plan_name, unit_id: u.unit_id, unit_name: u.unit_name,
+          item_id: u.item_id, item_name: u.item_name, spend: round(day.spend * k), gmv: round(day.gmv * k),
+          ...Object.fromEntries(keys.map(key => [key, Math.round(day[key] * k)])) });
+      }
+    }
+    return { collected_at: new Date().toISOString(), start, end, rows, skipped: 0 };
+  },
+  // 昨日报表是否已出。演示店铺里总是已出。
+  async reportReady() {
+    const state = open();
+    const date = new Date(Date.parse(state.date + "T00:00:00Z") - 86400000).toISOString().slice(0, 10);
+    const spend = round(state.plans.reduce((s, p) => s + historyDay(p, date).spend, 0));
+    return { date, ready: true, spend, hours: Array.from({ length: 24 }, (_, hour) => ({ hour, spend: round(spend / 24) })) };
+  },
+  async collectItems({ start, end }) {
+    const state = open();
+    const rows = [];
+    for (const date of days(start, end)) {
+      if (date >= state.date) continue; // 今天的商品数据用单元数据汇总
+      const map = new Map();
+      for (const p of state.plans) {
+        const day = historyDay(p, date); const total = p.units.reduce((s, u) => s + u.share, 0);
+        for (const u of p.units) {
+          const key = u.item_id + p.channel, k = u.share / total;
+          const it = map.get(key) ?? { item_id: u.item_id, item_name: u.item_name, channel: p.channel, biz_date: date, spend: 0, cart_count: 0, orders: 0, gmv: 0, impressions: 0, clicks: 0, cart_direct: 0, orders_direct: 0 };
+          it.spend += day.spend * k; it.cart_count += day.cart_count * k; it.orders += day.orders * k; it.gmv += day.gmv * k;
+          it.impressions += day.impressions * k; it.clicks += day.clicks * k; it.cart_direct += day.cart_direct * k; it.orders_direct += day.orders_direct * k;
+          map.set(key, it);
+        }
+      }
+      for (const it of map.values()) rows.push({ ...it, spend: round(it.spend), gmv: round(it.gmv), ...Object.fromEntries(["cart_count", "orders", "impressions", "clicks", "cart_direct", "orders_direct"].map(k => [k, Math.round(it[k])])) });
+    }
+    return { ...stamp(state), rows };
+  },
+  async collectPlanDaily({ start, end }) {
+    const state = open();
+    const rows = [];
+    for (const date of days(start, end).slice(0, 15)) {
+      if (date >= state.date) continue; // 今天的数据用 collectPlans
+      for (const p of state.plans) {
+        const d = historyDay(p, date);
+        // 和真实店铺一样：计划日报没有“直接”两项
+        rows.push({ biz_date: date, channel: p.channel, plan_id: p.plan_id, plan_name: p.plan_name, spend: d.spend, cart_count: d.cart_count, orders: d.orders, gmv: d.gmv,
+          impressions: d.impressions, clicks: d.clicks, cart_direct: null, orders_direct: null });
+      }
+    }
+    return { ...stamp(state), rows };
+  },
+  async collectChannelHourly(options = {}) {
+    const state = open();
+    const date = options.date ?? state.date;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > state.date) throw new Error("日期格式不对，或者晚于今天");
+    return { ...stamp(state), biz_date: date, rows: channelHours(state, date, date === state.date ? shanghai().hours : 24) };
+  },
+  async collectShop() {
+    const state = open();
+    const promo = state.plans.map(planRow);
+    const promoGmv = promo.reduce((s, r) => s + r.gmv, 0);
+    const pay = round(promoGmv * 1.6); // 假设推广成交占全店六成多
+    return {
+      ...stamp(state), statistic_time: new Date().toISOString(),
+      pay_amount: pay, net_pay_amount: round(pay * 0.88),
+      cart_users: Math.round(promo.reduce((s, r) => s + r.cart_count, 0) * 1.4),
+    };
+  },
+  async execute(actions) {
+    const state = open();
+    const out = [];
+    for (const action of actions) {
+      const { plan, unit, current } = currentOf(state, action);
+      if (!plan || (action.type.endsWith("_unit") && !unit)) {
+        out.push(receipt(action, { outcome: "failed", code: "PLATFORM_REJECTED", message: "找不到这个计划或单元" }));
+        continue;
+      }
+      const stop = check(action, current, state.config, state.daily_increase.used);
+      if (stop) { out.push(receipt(action, { ...stop, before: current })); continue; }
+      // 提交
+      if (action.type === "set_budget") {
+        if (action.target > current) state.daily_increase.used = round(state.daily_increase.used + action.target - current);
+        plan.budget = round(action.target);
+      } else if (action.type.endsWith("_plan")) plan.status = action.target;
+      else unit.status = action.target;
+      save(state);
+      // 独立回读：重新从存储里读一次，而不是相信刚才写的变量
+      const after = currentOf(open(), action).current;
+      const same = after === action.target;
+      out.push(receipt(action, {
+        outcome: same ? "confirmed" : "uncertain", code: same ? "OK" : "READBACK_MISMATCH",
+        message: same ? "已生效，回读一致" : `回读到 ${after}，和目标 ${action.target} 不一致`,
+        before: current, after, readback_at: new Date().toISOString(),
+      }));
+    }
+    return out;
+  },
+  async recheck(actions) {
+    const state = open();
+    return actions.map(action => {
+      const { current } = currentOf(state, action);
+      const same = current === action.target;
+      return receipt(action, {
+        outcome: same ? "confirmed" : "failed", code: same ? "OK" : "READBACK_MISMATCH",
+        message: same ? "回读一致，动作已生效" : `回读到 ${current}，动作没有生效`,
+        after: current, readback_at: new Date().toISOString(),
+      });
+    });
+  },
+  async getConfig() { return open().config; },
+  async setConfig(patch) {
+    const state = open();
+    state.config = mergeConfig(state.config, patch);
+    save(state);
+    return state.config;
+  },
+};

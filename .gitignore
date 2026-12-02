@@ -1,0 +1,9 @@
+node_modules/
+web/dist/
+data/*
+!data/.gitkeep
+connector/license.json
+connector/config.json
+.env
+*.log
+.DS_Store
