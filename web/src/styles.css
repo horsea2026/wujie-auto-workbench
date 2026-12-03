@@ -93,7 +93,11 @@ input[type="checkbox"].switch:disabled { opacity: 0.5; cursor: wait; }
 .panel-title { font-size: var(--font-panel); font-weight: 600; line-height: 24px; }
 .panel-desc { margin-top: 2px; font-size: var(--font-label); line-height: 20px; color: var(--text-muted); }
 .panel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.panel-body { padding: 0 var(--space-panel) var(--space-panel); }
+/* 面板里的各块内容自动隔开 16px，不用自己加外边距；清单行自带分隔线，所以不再加间距 */
+.panel-body { display: grid; gap: 16px; padding: 0 var(--space-panel) var(--space-panel); }
+.panel-body > * { min-width: 0; }
+.panel-body > .btn, .panel-body > .badge, .panel-body > .inline-field, .modal-body > .btn, .stack > .btn { justify-self: start; }
+.panel-body:has(> .list-row) { gap: 0; }
 .panel-foot { padding: 10px var(--space-panel); border-top: 1px solid var(--divider); font-size: var(--font-label); color: var(--text-muted); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 
 /* ---------- 按钮、徽标、链接 ---------- */
@@ -213,6 +217,23 @@ th[aria-sort] .sort-button svg { opacity: 1; }
 .field input, .field select, .field textarea { font-weight: 400; color: var(--text); width: 100%; }
 .field-hint { font-size: var(--font-label); font-weight: 400; line-height: 20px; color: var(--text-muted); }
 .field-error { font-size: var(--font-label); font-weight: 400; line-height: 20px; color: var(--bad); }
+.field > span:first-child { line-height: 20px; }
+/* 一行表单：按钮和输入框对齐（让出标签的高度 20px + 间距 6px），说明文字不影响对齐 */
+.form-row { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 16px; }
+/* 标签不换行：有一个标签折成两行，这一行的输入框就对不齐了 */
+.form-row > .field { flex: 0 1 auto; min-width: 168px; }
+.form-row > .field > span:first-child { white-space: nowrap; }
+.form-row > .field.wide { flex: 1 1 320px; }
+.form-row-actions { display: flex; align-items: center; gap: 8px; min-height: var(--control-height); margin-top: 26px; }
+.form-row.no-label > .form-row-actions { margin-top: 0; }
+/* 设置清单：三列（说明 / 状态和开关 / 操作），各行的开关和按钮上下对齐 */
+.setting-list { display: grid; }
+.setting-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(112px, auto) minmax(108px, auto); align-items: center; gap: 8px 24px; padding: 14px 0; border-top: 1px solid var(--divider); }
+.setting-row:first-child { border-top: none; padding-top: 0; }
+.setting-row:last-child { padding-bottom: 0; }
+.setting-control { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.setting-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+@media (max-width: 720px) { .setting-row { grid-template-columns: 1fr; } .setting-actions { justify-content: flex-start; } }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; }
 .inline-field { display: inline-flex; align-items: center; gap: 8px; font-size: var(--font-table); color: var(--text-secondary); white-space: nowrap; }
 .inline-field input[type="number"] { width: 84px; }
@@ -232,6 +253,8 @@ th[aria-sort] .sort-button svg { opacity: 1; }
 /* ---------- 弹窗 ---------- */
 .modal-mask { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 16px; background: color-mix(in srgb, var(--text) 32%, transparent); backdrop-filter: blur(2px); animation: fade-in 200ms ease-out; }
 .modal { display: flex; flex-direction: column; width: min(560px, 100%); max-height: 86vh; background: var(--surface); border-radius: var(--radius-panel); box-shadow: var(--shadow-overlay); animation: modal-in 220ms var(--ease-out); }
+.modal-lg { width: min(880px, 100%); } .modal-xl { width: min(1120px, 100%); }
+.modal-body > * { min-width: 0; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px var(--space-panel) 12px; }
 .modal-body { display: grid; gap: 16px; padding: 4px var(--space-panel) var(--space-panel); overflow: auto; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px var(--space-panel); border-top: 1px solid var(--divider); }
@@ -338,3 +361,11 @@ th[aria-sort] .sort-button svg { opacity: 1; }
 .rule-cell { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .rule-cell input[type="number"] { width: 84px; }
 .rule-cell select { width: 136px; }
+
+/* ---------- 排版自查（只在开发时出现） ---------- */
+.layout-check { position: fixed; right: 16px; bottom: 16px; z-index: 80; display: grid; justify-items: end; gap: 8px; max-width: min(520px, calc(100vw - 32px)); }
+.layout-check > button { min-height: var(--control-height-sm); padding: 0 12px; border: 1px solid var(--urgent-bg); border-radius: 999px; background: var(--urgent-bg); color: var(--urgent-fg); font-size: var(--font-label); font-weight: 600; box-shadow: var(--shadow-pop); cursor: pointer; }
+.layout-check > ol { max-height: 50vh; margin: 0; padding: 12px 16px 12px 32px; overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); box-shadow: var(--shadow-pop); font-size: var(--font-label); line-height: 20px; }
+.layout-check li + li { margin-top: 6px; }
+.layout-check li b { margin-right: 6px; color: var(--bad); }
+.layout-issue { outline: 2px dashed var(--dot-urgent) !important; outline-offset: 2px; }

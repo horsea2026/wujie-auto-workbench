@@ -13,7 +13,7 @@
     "web": "vite --config web/vite.config.ts",
     "build": "vite build --config web/vite.config.ts",
     "start": "tsx server/index.ts",
-    "check": "tsc --noEmit -p tsconfig.json && node --test \"connector/**/*.test.mjs\"",
+    "check": "tsc --noEmit -p tsconfig.json && node --test \"connector/**/*.test.mjs\" && node --disable-warning=ExperimentalWarning --import tsx scripts/test-server.mjs",
     "demo:reset": "node scripts/demo-reset.mjs",
     "bg": "node scripts/bg.mjs start",
     "stop": "node scripts/bg.mjs stop",

@@ -22,7 +22,7 @@ async function start() {
   if (alive(readPid())) return console.log(`工作台已经在后台运行：${url}\n要重启请先执行 npm run stop`);
   if (await healthy()) return console.log(`${url} 已经有一个工作台在运行（可能是 npm run dev 开的窗口）。先把它关掉，再执行 npm run bg。`);
   console.log("正在打包页面，约需十几秒…");
-  const build = spawnSync(win ? "npm.cmd" : "npm", ["run", "build"], { cwd: root, stdio: ["ignore", "ignore", "inherit"], shell: win });
+  const build = spawnSync("npm run build", { cwd: root, stdio: ["ignore", "ignore", "inherit"], shell: true });
   if (build.status !== 0) { console.log("打包失败，没有启动。把上面的报错发给 Codex 处理。"); process.exit(1); }
   mkdirSync(dataDir, { recursive: true });
   const out = openSync(logFile, "a");

@@ -197,6 +197,27 @@ export function Field({ label, hint, error, children }: { label: ReactNode; hint
   return <label className="field"><span>{label}</span>{children}{error ? <span className="field-error">{error}</span> : hint && <span className="field-hint">{hint}</span>}</label>;
 }
 
+/** 一行表单：几个 Field 并排，按钮放在 actions 里。按钮会和输入框（不是和标签、说明文字）上下对齐。
+ *  “几个输入框 + 一个保存按钮”一律用它，不要自己用 div 排。 */
+export function FormRow({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
+  return <div className="form-row">{children}{actions && <div className="form-row-actions">{actions}</div>}</div>;
+}
+
+/** 设置清单：每行左边是名称和说明，右边是状态、开关和操作，各行的开关和按钮上下对齐。定时任务、各类“启用 / 关闭”清单用它。
+ *  长文字（例如“跟随哪些任务”）写进 note，显示在左边说明的下面，不要放到右边。 */
+export function SettingList({ children }: { children: ReactNode }) {
+  return <div className="setting-list">{children}</div>;
+}
+export function SettingRow({ title, description, note, control, actions }: { title: ReactNode; description?: ReactNode; note?: ReactNode; control?: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="setting-row">
+      <div className="setting-main"><p className="list-title">{title}</p>{description && <p className="list-desc">{description}</p>}{note && <p className="list-desc">{note}</p>}</div>
+      <div className="setting-control">{control}</div>
+      <div className="setting-actions">{actions}</div>
+    </div>
+  );
+}
+
 /** 开关：布尔设置一律用它，旁边写清开和关各意味着什么。 */
 export function Switch({ checked, onChange, label, disabled }: { checked: boolean; onChange: (checked: boolean) => void; label?: ReactNode; disabled?: boolean }) {
   return <label className="inline-field" style={{ cursor: "pointer" }}><input type="checkbox" className="switch" checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)} />{label}</label>;
@@ -211,7 +232,8 @@ export function Chip({ children, onClear }: { children: ReactNode; onClear: () =
   return <span className="chip">{children}<button type="button" aria-label="取消这个筛选" onClick={onClear}><X size={12} aria-hidden /></button></span>;
 }
 
-export function Modal({ title, children, onClose, footer }: { title: string; children: ReactNode; onClose: () => void; footer?: ReactNode }) {
+/** 弹窗。size：md（默认，560）只放几个表单项；lg（880）放 6 列以内的表格；xl（1120）放更宽的表格。弹窗里的表格不能出现横向滚动条，出现了就换大一号。 */
+export function Modal({ title, children, onClose, footer, size = "md" }: { title: string; children: ReactNode; onClose: () => void; footer?: ReactNode; size?: "md" | "lg" | "xl" }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -219,7 +241,7 @@ export function Modal({ title, children, onClose, footer }: { title: string; chi
   }, [onClose]);
   return (
     <div className="modal-mask" onMouseDown={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title}>
+      <div className={`modal modal-${size}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head"><h2 className="panel-title">{title}</h2><Button variant="ghost" size="sm" icon aria-label="关闭" onClick={onClose}><X size={16} aria-hidden /></Button></div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
