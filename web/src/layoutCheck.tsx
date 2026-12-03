@@ -9,6 +9,18 @@ const BOX = "input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not
 const SKIP = ".segmented, .choice, .layout-check, .sidebar, .topbar, .menu-pop, .colset";
 const label = (el: Element) => (el.getAttribute("aria-label") || el.getAttribute("placeholder") || (el as HTMLElement).innerText || (el as HTMLInputElement).value || el.tagName.toLowerCase()).trim().slice(0, 14);
 const visible = (r: DOMRect) => r.width > 4 && r.height > 4;
+// 在滚动容器里的元素，只算屏幕上真正露出来的那一部分：被滚到看不见的部分量出来会和容器外面的内容重叠，其实并没有挨在一起。
+// 整个都看不见时返回 null。
+function shown(el: Element, rect: DOMRect): DOMRect | null {
+  let { top, bottom, left, right } = rect;
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const o = getComputedStyle(p); if (!/(auto|scroll|hidden)/.test(o.overflowX + o.overflowY)) continue;
+    const c = p.getBoundingClientRect();
+    top = Math.max(top, c.top); bottom = Math.min(bottom, c.bottom); left = Math.max(left, c.left); right = Math.min(right, c.right);
+    if (bottom - top <= 4 || right - left <= 4) return null;
+  }
+  return new DOMRect(left, top, right - left, bottom - top);
+}
 const area = (el: Element) => el.closest(".modal, .panel, .page-header, .date-bar") ?? el.closest(".page");
 
 export function layoutCheck(): LayoutIssue[] {
@@ -17,7 +29,7 @@ export function layoutCheck(): LayoutIssue[] {
   if (!root) return issues;
 
   // 一、同一行里的输入框和按钮要上下对齐；控件之间上下、左右至少留 8px（这里量到小于 6px 才报）。
-  const boxes = [...root.querySelectorAll(BOX)].filter(el => !el.closest(SKIP)).map(el => ({ el, r: el.getBoundingClientRect(), a: area(el) })).filter(b => visible(b.r));
+  const boxes = [...root.querySelectorAll(BOX)].filter(el => !el.closest(SKIP)).map(el => ({ el, r: shown(el, el.getBoundingClientRect())!, a: area(el) })).filter(b => b.r && visible(b.r));
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
     const a = boxes[i], b = boxes[j];
     if (a.a !== b.a || a.el.contains(b.el) || b.el.contains(a.el)) continue;
@@ -37,15 +49,16 @@ export function layoutCheck(): LayoutIssue[] {
   }
 
   // 二、文字不能贴着或压着旁边的按钮、开关、输入框。
-  const controls = [...root.querySelectorAll(BOX + ", input.switch")].filter(el => !el.closest(SKIP)).map(el => ({ el, r: el.getBoundingClientRect() })).filter(c => visible(c.r));
+  const controls = [...root.querySelectorAll(BOX + ", input.switch")].filter(el => !el.closest(SKIP)).map(el => ({ el, r: shown(el, el.getBoundingClientRect())! })).filter(c => c.r && visible(c.r));
   const range = document.createRange();
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const host = node.parentElement;
     if (!host || !node.textContent?.trim() || host.closest(SKIP) || host.closest("button, a, select, option, label.field")) continue;
     range.selectNodeContents(node);
-    for (const r of range.getClientRects()) {
-      if (!visible(r)) continue;
+    for (const full of range.getClientRects()) {
+      const r = shown(host, full);
+      if (!r || !visible(r)) continue;
       for (const c of controls) {
         if (c.el.contains(host) || host.contains(c.el) || area(c.el) !== area(host)) continue;
         // 开关和它自己的文字说明在同一个 label 里，间距由组件保证
