@@ -1,6 +1,6 @@
 // 设置（底座版）：店铺与连接。测试模式、安全上限、计划分组、定时任务由后续模块加成新的页签。
 import { money } from "../api";
-import { Badge, Callout, PageHeader, Panel, Tabs, useQueryState, useStatus } from "../ui";
+import { Badge, Callout, CopyId, PageHeader, Panel, Private, Tabs, useQueryState, useStatus } from "../ui";
 
 export function Settings() {
   const { status, error } = useStatus();
@@ -14,9 +14,9 @@ export function Settings() {
         <div className="grid-2">
           <Panel title="店铺与授权">
             <dl className="kv-list">
-              <div><dt>店铺</dt><dd>{status.shop?.name ?? "未连接"}</dd></div>
+              <div><dt>店铺</dt><dd>{status.shop ? <Private>{status.shop.name}</Private> : "未连接"}</dd></div>
               <div><dt>模式</dt><dd><Badge tone={status.mode === "demo" ? "warning" : "info"}>{status.mode === "demo" ? "演示店铺（虚构数据）" : "真实店铺"}</Badge></dd></div>
-              <div><dt>店铺账户 ID</dt><dd>{status.mode === "demo" ? "—" : status.shop?.member_id ?? "—"}</dd></div>
+              <div><dt>店铺账户 ID</dt><dd>{status.mode === "demo" || !status.shop ? "—" : <CopyId sensitive value={status.shop.member_id} />}</dd></div>
               <div><dt>授权</dt><dd><Badge dot tone={status.license.valid ? "normal" : "urgent"}>{status.license.valid ? "有效" : "无效"}</Badge></dd></div>
               <div><dt>授权有效期</dt><dd>{status.license.expires_at ?? "演示模式不需要授权"}</dd></div>
             </dl>

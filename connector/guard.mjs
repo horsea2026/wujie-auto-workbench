@@ -4,7 +4,11 @@
 export const DEFAULT_CONFIG = {
   test_mode: { enabled: true, plan_ids: [] },
   limits: { max_plan_budget: 500, max_single_increase: 100, max_daily_increase_total: 500 },
+  // 采集节奏：尽量接近人工操作。start_jitter_max_s 是定时采数每次开始前随机等待的上限（从 1 秒起），
+  // page_wait_max_s 是同一渠道翻页之间随机等待的上限（从 0.5 秒起）。
+  pacing: { start_jitter_max_s: 30, page_wait_max_s: 5 },
 };
+export const PACING_RANGE = { start_jitter_max_s: [10, 60], page_wait_max_s: [2, 10] };
 
 // 学员可以在工作台里调高或调低上限，但不能超过这里的硬顶。
 export const HARD_CAPS = { max_plan_budget: 10000, max_single_increase: 1000, max_daily_increase_total: 10000 };
@@ -22,6 +26,13 @@ export function mergeConfig(base, patch = {}) {
     if (typeof value !== "number" || !Number.isFinite(value) || value < 0) throw new Error(`安全上限 ${key} 必须是不小于 0 的数字`);
     if (value > HARD_CAPS[key]) throw new Error(`安全上限 ${key} 最高只能设到 ${HARD_CAPS[key]} 元`);
     out.limits[key] = Math.round(value * 100) / 100;
+  }
+  out.pacing = { ...DEFAULT_CONFIG.pacing, ...out.pacing };
+  for (const [key, [min, max]] of Object.entries(PACING_RANGE)) {
+    const value = patch.pacing?.[key];
+    if (value === undefined) continue;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max) throw new Error(`采集等待上限 ${key} 只能设在 ${min} 到 ${max} 秒之间`);
+    out.pacing[key] = Math.round(value * 10) / 10;
   }
   return out;
 }

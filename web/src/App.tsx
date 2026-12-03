@@ -4,7 +4,7 @@ import { Link, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { Activity, ChevronRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { NAV } from "./nav";
 import { api } from "./api";
-import { Badge, Button, StatusContext, type ConnectorStatus } from "./ui";
+import { Badge, Button, Private, PrivacyContext, StatusContext, usePrivacyState, type ConnectorStatus } from "./ui";
 
 const SIDEBAR_KEY = "wujie-sidebar-hidden";
 
@@ -17,6 +17,7 @@ export function App() {
   const [hidden, setHidden] = useState(() => { try { return localStorage.getItem(SIDEBAR_KEY) === "true"; } catch { return false; } });
   const toggle = () => { setHidden(!hidden); try { localStorage.setItem(SIDEBAR_KEY, String(!hidden)); } catch { /* 存不了只影响下次打开 */ } };
 
+  const privacy = usePrivacyState();
   const { pathname } = useLocation();
   const current = NAV.find(item => item.path === pathname);
   useEffect(() => { document.title = current ? `${current.label} · 无界推广自动化` : "无界推广自动化"; window.scrollTo(0, 0); }, [current?.label]);
@@ -24,12 +25,13 @@ export function App() {
   const test = status?.config.test_mode;
   const connected = !!status?.ok && !!status.shop;
   return (
+    <PrivacyContext.Provider value={privacy}>
     <StatusContext.Provider value={{ status, error, reload }}>
       <div className="shell">
         <aside className="sidebar" hidden={hidden}>
           <div className="brand">
             <span className="brand-mark"><Activity size={20} aria-hidden /></span>
-            <div><p className="brand-name">无界推广自动化</p><p className="brand-sub">{status?.shop?.name ?? "未连接店铺"}</p></div>
+            <div><p className="brand-name">无界推广自动化</p><p className="brand-sub">{status?.shop ? <Private>{status.shop.name}</Private> : "未连接店铺"}</p></div>
           </div>
           <nav className="nav" aria-label="主导航">
             {NAV.map(item => (
@@ -52,7 +54,7 @@ export function App() {
               <Button variant="ghost" icon aria-label={hidden ? "展开左侧栏" : "隐藏左侧栏"} title={hidden ? "展开左侧栏" : "隐藏左侧栏"} onClick={toggle} style={{ marginLeft: -8 }}>
                 {hidden ? <PanelLeftOpen size={16} aria-hidden /> : <PanelLeftClose size={16} aria-hidden />}
               </Button>
-              <p className="crumbs"><span>{status?.shop?.name ?? "工作台"}</span>{current && <><ChevronRight size={14} aria-hidden /><b>{current.label}</b></>}</p>
+              <p className="crumbs"><span>{status?.shop ? <Private>{status.shop.name}</Private> : "工作台"}</span>{current && <><ChevronRight size={14} aria-hidden /><b>{current.label}</b></>}</p>
               <span className="spacer" />
               {/* 这两个徽标常驻，不要移除：任何页面都要一眼看出是不是真实店铺、动作会不会对全店生效。 */}
               {status && <Badge tone={status.mode === "demo" ? "warning" : "info"} to="/settings">{status.mode === "demo" ? "演示店铺" : "真实店铺"}</Badge>}
@@ -65,5 +67,6 @@ export function App() {
         </main>
       </div>
     </StatusContext.Provider>
+    </PrivacyContext.Provider>
   );
 }

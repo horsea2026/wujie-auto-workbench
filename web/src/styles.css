@@ -127,6 +127,16 @@ button.badge { border: none; cursor: pointer; }
 .link:hover { color: var(--accent-hover); text-decoration: underline; text-underline-offset: 4px; }
 
 /* ---------- 指标卡 ---------- */
+/* 两个全局目标：一行的紧凑条，窄屏自动换行。 */
+.goal-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding: 12px var(--space-panel); }
+.goal-head { display: flex; align-items: center; gap: 10px; }
+.goal-item { display: flex; align-items: baseline; gap: 8px; white-space: nowrap; }
+.goal-item > b { font-size: 18px; font-weight: 700; line-height: 24px; }
+.goal-label { font-size: var(--font-table); color: var(--text-secondary); }
+.goal-target { font-size: var(--font-label); color: var(--text-muted); }
+.goal-item .badge { align-self: center; }
+.goal-reason { font-size: var(--font-label); color: var(--urgent-fg); }
+.goal-edit { margin-left: auto; }
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; }
 .stat-card { container-type: inline-size; min-width: 0; padding: 16px var(--space-panel); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-panel); box-shadow: var(--shadow-panel); }
 a.stat-card { display: block; transition: border-color 120ms ease, box-shadow 200ms ease, transform 200ms var(--ease-out); }

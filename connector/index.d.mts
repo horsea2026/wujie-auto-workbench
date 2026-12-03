@@ -172,6 +172,13 @@ export interface ConnectorConfig {
     /** 每日全店加预算总额上限（元）。 */
     max_daily_increase_total: number;
   };
+  /** 采集节奏（秒）。 */
+  pacing: {
+    /** 定时采数每次开始前随机等待的上限，从 1 秒起随机；可设 10 到 60，默认 30。这段等待由工作台的定时任务自己做。 */
+    start_jitter_max_s: number;
+    /** 同一渠道翻页之间随机等待的上限，从 0.5 秒起随机；可设 2 到 10，默认 5。连接器内部已按它等待。 */
+    page_wait_max_s: number;
+  };
 }
 
 export interface ConnectorStatus {

@@ -39,12 +39,34 @@ export interface ConnectorStatus {
   mode: "demo" | "live"; ok: boolean; code: string; message?: string;
   shop: { name: string; member_id: string } | null;
   license: { valid: boolean; expires_at: string | null };
-  config: { test_mode: { enabled: boolean; plan_ids: string[] }; limits: { max_plan_budget: number; max_single_increase: number; max_daily_increase_total: number } };
+  config: { test_mode: { enabled: boolean; plan_ids: string[] }; limits: { max_plan_budget: number; max_single_increase: number; max_daily_increase_total: number }; pacing: { start_jitter_max_s: number; page_wait_max_s: number } };
   daily_increase_used: number;
 }
 export const StatusContext = createContext<{ status: ConnectorStatus | null; error: string; reload: () => void }>({ status: null, error: "", reload: () => {} });
 /** 店铺、授权、测试模式、安全上限。改了设置后调用 reload，外壳上的徽标会一起更新。 */
 export const useStatus = () => useContext(StatusContext);
+
+// ---------- 隐私模式 ----------
+// 现场演示或截图时用：打开后店铺名、店铺账户 ID、单元名、商品名、商品 ID 显示成 *，复制和点击跳转照常（复制到的是真实值）。
+// 开关存在这台电脑的浏览器里，由“设置 → 测试与安全”里的开关控制。
+
+const PRIVACY_KEY = "wujie-privacy";
+export const PrivacyContext = createContext<{ on: boolean; set: (on: boolean) => void }>({ on: false, set: () => {} });
+export const usePrivacy = () => useContext(PrivacyContext);
+/** 外壳用：读写隐私模式开关。页面里用 usePrivacy()。 */
+export function usePrivacyState() {
+  const [on, setOn] = useState(() => { try { return localStorage.getItem(PRIVACY_KEY) === "true"; } catch { return false; } });
+  const set = useCallback((next: boolean) => { setOn(next); try { localStorage.setItem(PRIVACY_KEY, String(next)); } catch { /* 存不了只影响下次打开 */ } }, []);
+  return { on, set };
+}
+/** 把文字和数字都换成 *，空格和标点保留，长度不变。 */
+export const mask = (text: string) => text.replace(/[\p{L}\p{N}]/gu, "*");
+/** 敏感文字：店铺名、店铺账户 ID、单元名、商品名、商品 ID 一律包在它里面，隐私模式开着时显示成 *。 */
+export function Private({ children }: { children: string | number | null | undefined }) {
+  const { on } = usePrivacy();
+  if (children == null || children === "") return <>—</>;
+  return <>{on ? mask(String(children)) : children}</>;
+}
 
 // ---------- 页面骨架 ----------
 
@@ -85,6 +107,34 @@ type Variant = "outline" | "primary" | "ghost" | "soft" | "danger" | "ghost-dang
 /** 按钮。primary 每页至多一个主操作；outline 常规；ghost 用在工具条和行内；danger 只给不可恢复的操作。 */
 export function Button({ variant = "outline", size = "md", icon = false, className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: "md" | "sm"; icon?: boolean }) {
   return <button type="button" className={`btn${variant === "outline" ? "" : ` btn-${variant}`}${size === "sm" ? " btn-sm" : ""}${icon ? " btn-icon" : ""} ${className}`} {...props} />;
+}
+
+export interface Goal { label: string; current: ReactNode; target: ReactNode; state: "ok" | "bad" | "unknown"; formula?: string }
+/**
+ * 两个全局目标的紧凑条：一行放下“是否允许加预算 + 两个目标的当前值、目标值、是否达成 + 修改目标”。
+ * 总览和自动预算页都用它，两处显示和操作完全一样；不要另做卡片、进度条或分两行的版本。
+ * reason 只在不允许加预算或数据不可用时给，一句话。
+ */
+export function GoalStrip({ allow, reason, goals, onEdit }: { allow: boolean | null; reason?: ReactNode; goals: Goal[]; onEdit?: () => void }) {
+  const tone = { ok: "normal", bad: "urgent", unknown: "neutral" } as const, word = { ok: "已达成", bad: "未达成", unknown: "数据不可用" };
+  return (
+    <section className="panel goal-strip" aria-label="两个全局目标">
+      <div className="goal-head">
+        <h2 className="panel-title">两个全局目标</h2>
+        <Badge dot tone={allow === null ? "neutral" : allow ? "normal" : "urgent"}>{allow === null ? "暂无法判断" : allow ? "允许加预算" : "禁止加预算"}</Badge>
+      </div>
+      {goals.map(goal => (
+        <div className="goal-item" key={goal.label} title={goal.formula}>
+          <span className="goal-label">{goal.label}</span>
+          <b className={goal.state === "ok" ? "text-good" : goal.state === "bad" ? "text-bad" : undefined}>{goal.current}</b>
+          <span className="goal-target">目标 {goal.target}</span>
+          <Badge tone={tone[goal.state]}>{word[goal.state]}</Badge>
+        </div>
+      ))}
+      {reason && <span className="goal-reason">{reason}</span>}
+      {onEdit && <Button size="sm" className="goal-edit" onClick={onEdit}>修改目标</Button>}
+    </section>
+  );
 }
 
 /** 指标卡：小标签 / 最大号数值 / 一行参照。给了 to 整张卡可点。 */
@@ -298,12 +348,18 @@ export function ColumnSettings({ options, selected, defaults, fixed, onSave }: {
 
 /** 表格里的“名称 + 灰色副信息”（计划名 + 计划 ID、单元名 + 所属计划）。 */
 /** 名称单元格：最宽 15 个汉字，超出用省略号，鼠标放上去显示完整名称。所有表格里的计划名、单元名、商品名都用它。 */
-export const NameCell = ({ name, sub, title }: { name: ReactNode; sub?: ReactNode; title?: string }) => <>
-  <span className="name-clip" title={title ?? (typeof name === "string" ? name : undefined)}>{name}</span>
-  {sub && <span className="sub">{sub}</span>}
-</>;
-/** 编号：点一下复制到剪贴板，旁边短暂显示“已复制”。放在可点的行里也不会触发整行点击。 */
-export function CopyId({ value }: { value: string }) {
+/** 单元名、商品名加 sensitive：隐私模式开着时名称显示成 *，悬停也不露出原文。name 不是纯文字（比如包了链接）时，里面的文字自己用 Private 包。 */
+export function NameCell({ name, sub, title, sensitive = false }: { name: ReactNode; sub?: ReactNode; title?: string; sensitive?: boolean }) {
+  const hide = usePrivacy().on && sensitive;
+  const full = title ?? (typeof name === "string" ? name : undefined);
+  return <>
+    <span className="name-clip" title={hide ? undefined : full}>{hide && typeof name === "string" ? mask(name) : name}</span>
+    {sub && <span className="sub">{sub}</span>}
+  </>;
+}
+/** 编号：点一下复制到剪贴板，旁边短暂显示“已复制”。放在可点的行里也不会触发整行点击。商品 ID、店铺账户 ID 加 sensitive：隐私模式下显示成 *，复制到的仍是真实编号。 */
+export function CopyId({ value, sensitive = false }: { value: string; sensitive?: boolean }) {
+  const hide = usePrivacy().on && sensitive;
   const [copied, setCopied] = useState(false);
   const copy = async (e: { stopPropagation: () => void }) => {
     e.stopPropagation();
@@ -316,7 +372,7 @@ export function CopyId({ value }: { value: string }) {
     }
     setCopied(true); window.setTimeout(() => setCopied(false), 1200);
   };
-  return <button type="button" className="copy-id" title="点击复制" aria-label={`复制 ${value}`} onClick={copy}>{value}{copied && <span className="copy-tip">已复制</span>}</button>;
+  return <button type="button" className="copy-id" title="点击复制" aria-label={hide ? "复制编号" : `复制 ${value}`} onClick={copy}>{hide ? mask(value) : value}{copied && <span className="copy-tip">已复制</span>}</button>;
 }
 
 /** 行内操作不触发整行点击。 */
