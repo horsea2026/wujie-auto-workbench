@@ -193,6 +193,22 @@ export interface ConnectorStatus {
   config: ConnectorConfig;
   /** 今天已经累计加了多少预算（元），用于对照每日上限。 */
   daily_increase_used: number;
+  /** 采集备用空间的状态，只在真实店铺模式下有。没开启时只有 enabled:false。 */
+  standby?: {
+    enabled: boolean;
+    /** 备用实例的编号（ego 里的 Profile）。 */
+    profile_id?: string;
+    /** 备用空间能不能用：能打开，并且登录的是同一家店。 */
+    ok?: boolean;
+    code?: string;
+    message?: string;
+    /** 正在用备用空间采数时，到什么时候为止（ISO 时间）；没在用是 null。 */
+    in_use_until?: string | null;
+    /** 最近一次从主空间转到备用空间的时间和主空间的原因；工作台重启后清空。 */
+    last_switch?: { at: string; main_code: string } | null;
+    /** 最近一次备用空间也没做成的时间和原因；工作台重启后清空。 */
+    last_standby_error?: { at: string; code: string } | null;
+  };
 }
 
 export interface Connector {
