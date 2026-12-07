@@ -63,9 +63,18 @@ test("当前值变了就不执行；启停能回读", async () => {
 test("安全上限和只降不升", () => {
   const config = mergeConfig(DEFAULT_CONFIG, { test_mode: { enabled: false } });
   const base = { id: "c", type: "set_budget", plan_id: "1", expected_current: 100 };
-  assert.equal(check({ ...base, target: 400 }, 100, config, 0).code, "LIMIT_EXCEEDED");   // 单次 +300 > 200
-  assert.equal(check({ ...base, target: 250 }, 100, config, 1900).code, "LIMIT_EXCEEDED"); // 每日总额
+  assert.equal(check({ ...base, target: 400 }, 100, config, 0).code, "LIMIT_EXCEEDED");   // 单次 +300 > 100
+  assert.equal(check({ ...base, target: 150 }, 100, config, 9960).code, "LIMIT_EXCEEDED"); // 每日总额：9960 + 50 > 10000
+  assert.equal(check({ ...base, target: 150 }, 100, config, 9950), null);                    // 正好到 10000 放行
   assert.equal(check({ ...base, target: 150, policy: "lower_only" }, 100, config, 0).code, "LOWER_ONLY");
   assert.equal(check({ ...base, target: 80, policy: "lower_only" }, 100, config, 0), null);
   assert.equal(check({ ...base, target: 150 }, 100, config, 0), null);
+});
+
+test("安全上限的默认值和最高值", () => {
+  assert.deepEqual(DEFAULT_CONFIG.limits, { max_plan_budget: 500, max_single_increase: 100, max_daily_increase_total: 10000 });
+  assert.equal(mergeConfig(DEFAULT_CONFIG, { limits: { max_daily_increase_total: 100000 } }).limits.max_daily_increase_total, 100000);
+  assert.throws(() => mergeConfig(DEFAULT_CONFIG, { limits: { max_daily_increase_total: 100001 } }), /100000/);
+  assert.throws(() => mergeConfig(DEFAULT_CONFIG, { limits: { max_plan_budget: 10001 } }), /10000/);
+  assert.throws(() => mergeConfig(DEFAULT_CONFIG, { limits: { max_single_increase: 1001 } }), /1000/);
 });

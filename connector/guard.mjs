@@ -3,7 +3,7 @@
 
 export const DEFAULT_CONFIG = {
   test_mode: { enabled: true, plan_ids: [] },
-  limits: { max_plan_budget: 500, max_single_increase: 100, max_daily_increase_total: 500 },
+  limits: { max_plan_budget: 500, max_single_increase: 100, max_daily_increase_total: 10000 },
   // 采集节奏：尽量接近人工操作。start_jitter_max_s 是定时采数每次开始前随机等待的上限（从 1 秒起），
   // page_wait_max_s 是同一渠道翻页之间随机等待的上限（从 0.5 秒起）。
   pacing: { start_jitter_max_s: 30, page_wait_max_s: 5 },
@@ -11,7 +11,8 @@ export const DEFAULT_CONFIG = {
 export const PACING_RANGE = { start_jitter_max_s: [10, 60], page_wait_max_s: [2, 10] };
 
 // 学员可以在工作台里调高或调低上限，但不能超过这里的硬顶。
-export const HARD_CAPS = { max_plan_budget: 10000, max_single_increase: 1000, max_daily_increase_total: 10000 };
+// 每日全店加预算总额：大一点的店一天加的预算会超过 1 万，所以默认 1 万、最高 10 万。
+export const HARD_CAPS = { max_plan_budget: 10000, max_single_increase: 1000, max_daily_increase_total: 100000 };
 
 export function mergeConfig(base, patch = {}) {
   const out = structuredClone(base);
