@@ -40,6 +40,12 @@ export function mergeConfig(base, patch = {}) {
 
 const blocked = (code, message) => ({ outcome: "blocked", code, message });
 
+/** 平台最低日预算（元）。动作里带了 min_budget 就用它；没带时超级短视频按 100 元算，其余没有最低值。 */
+export function minBudget(action) {
+  if (typeof action.min_budget === "number" && action.min_budget > 0) return action.min_budget;
+  return action.channel === "video" ? 100 : 0;
+}
+
 /**
  * @param action 待执行动作
  * @param current 平台上此刻的实际值（预算数字或 start/pause）
@@ -56,6 +62,9 @@ export function check(action, current, config, dailyUsed) {
   if (typeof action.target !== "number" || !Number.isFinite(action.target) || action.target <= 0)
     return blocked("LIMIT_EXCEEDED", "目标预算必须是大于 0 的数字");
   if (typeof current !== "number") return blocked("CURRENT_CHANGED", "该计划当前没有日预算，无法调整");
+  // 平台最低日预算：超级短视频计划、货品全站的全店分组计划是 100 元，低于它平台不会接受。
+  const floor = minBudget(action);
+  if (floor && action.target < floor) return blocked("MIN_BUDGET", `低于平台最低日预算 ${floor} 元（超级短视频计划、货品全站的全店分组计划），没有执行`);
   const increase = Math.round((action.target - current) * 100) / 100;
   if (action.policy === "lower_only" && increase > 0) return blocked("LOWER_ONLY", "该动作只允许调低预算");
   if (increase <= 0) return null;

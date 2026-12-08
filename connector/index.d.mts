@@ -1,7 +1,13 @@
 // 连接器接口定义。工作台的所有采数和后台操作都只通过这里。
 // 金额单位：元，保留两位小数。null 表示“没采到”，不能当成 0。
 
+/**
+ * 渠道：关键词推广、人群推广、超级短视频、货品全站推广。这四个渠道能采计划和单元，也能执行动作。
+ * "live"（超级直播）只会出现在历史日报里，不采它的计划，也不能对它执行动作。
+ */
 export type Channel = "keyword" | "audience" | "video" | "site" | "live";
+/** 能采计划、单元并执行动作的四个渠道。 */
+export type ActionChannel = "keyword" | "audience" | "video" | "site";
 export type Status = "start" | "pause";
 
 export interface PlanRow {
@@ -13,7 +19,10 @@ export interface PlanRow {
   status: Status;
   /** 日预算；不限预算时为 null。 */
   budget: number | null;
-  /** 以下均为当天累计。 */
+  /**
+   * 以下均为当天累计，来自平台实时报表的“末次点击归因”口径（单元的这些数字来自单元列表）。
+   * 今天还没有数据的计划，各项是 0。
+   */
   spend: number | null;
   impressions: number | null;
   clicks: number | null;
@@ -28,9 +37,13 @@ export interface PlanRow {
   /** 直接购物车数、直接成交笔数：点了广告的这个商品本身带来的加购和成交。 */
   cart_direct: number | null;
   orders_direct: number | null;
+  /** 货品全站的计划类型："shop" 全店托管、"group" 全店分组、"item" 商品计划；其他渠道为 null。 */
+  site_mode: "shop" | "group" | "item" | null;
+  /** 平台最低日预算（元）：超级短视频计划、货品全站的全店分组计划是 100；其余为 null。 */
+  min_budget: number | null;
 }
 
-export interface UnitRow extends Omit<PlanRow, "budget" | "plan_name" | "scene_name"> {
+export interface UnitRow extends Omit<PlanRow, "budget" | "plan_name" | "scene_name" | "site_mode" | "min_budget"> {
   unit_id: string;
   unit_name: string;
   item_id: string | null;
@@ -99,7 +112,7 @@ export interface PlanDailyRow {
 }
 
 export interface ChannelHourRow {
-  /** 渠道；另有 "star"（店铺直达）和 "account"（账户整体，平台口径的全部渠道合计）。 */
+  /** 渠道；另有 "account"（账户整体，各渠道相加）。更早日期的旧查法还可能返回 "star"（店铺直达）。 */
   channel: Channel | "star" | "account";
   /** 0–23，表示这一个小时内发生的量，不是累计。 */
   hour: number;
@@ -124,13 +137,16 @@ export interface Collected<T> {
   rows: T[];
 }
 
+/** 计划、单元、渠道分时这三种采集另带 requests：这一次实际发给平台的请求数（演示店铺是模拟值；个别情况下拿不到时为 null）。 */
+export type Counted<T> = Collected<T> & { requests: number | null };
+
 export type ActionType = "set_budget" | "pause_plan" | "start_plan" | "pause_unit" | "start_unit";
 
 export interface Action {
   /** 工作台生成的唯一编号，必须是 UUID（crypto.randomUUID()），同一个动作重试时不变。 */
   id: string;
   type: ActionType;
-  channel: Channel;
+  channel: ActionChannel;
   plan_id: string;
   /** 只有单元动作需要。 */
   unit_id?: string;
@@ -153,7 +169,7 @@ export type ReceiptOutcome =
 export interface Receipt {
   id: string;
   outcome: ReceiptOutcome;
-  /** OK / TEST_MODE_BLOCKED / LIMIT_EXCEEDED / CURRENT_CHANGED / LOWER_ONLY / SPEND_LIMIT / MIDNIGHT / PLATFORM_REJECTED / SUBMIT_UNKNOWN / READBACK_MISMATCH 等 */
+  /** OK / TEST_MODE_BLOCKED / LIMIT_EXCEEDED / CURRENT_CHANGED / LOWER_ONLY / SPEND_LIMIT / MIN_BUDGET / MIDNIGHT / PLATFORM_REJECTED / SUBMIT_UNKNOWN / READBACK_MISMATCH 等 */
   code: string;
   message: string;
   before: number | Status | null;
@@ -174,7 +190,7 @@ export interface ConnectorConfig {
   };
   /** 采集节奏（秒）。 */
   pacing: {
-    /** 定时采数每次开始前随机等待的上限，从 1 秒起随机；可设 10 到 60，默认 30。这段等待由工作台的定时任务自己做。 */
+    /** 定时轮次每次开始采数前随机等待的上限，从 1 秒起随机；可设 10 到 60，默认 30。这段等待由工作台的定时任务自己做。 */
     start_jitter_max_s: number;
     /** 同一渠道翻页之间随机等待的上限，从 0.5 秒起随机；可设 2 到 10，默认 5。连接器内部已按它等待。 */
     page_wait_max_s: number;
@@ -213,8 +229,13 @@ export interface ConnectorStatus {
 
 export interface Connector {
   status(): Promise<ConnectorStatus>;
-  collectPlans(): Promise<Collected<PlanRow> & { channels: ChannelRow[] }>;
-  collectUnits(options?: { plan_ids?: string[] }): Promise<Collected<UnitRow>>;
+  /**
+   * 计划：默认采四个渠道，channels 可以只选其中几个。
+   * 状态、日预算、名称来自计划列表；当日指标来自实时报表的末次点击归因，一次请求覆盖所选渠道。
+   */
+  collectPlans(options?: { channels?: ActionChannel[] }): Promise<Counted<PlanRow> & { channels: ChannelRow[] }>;
+  /** 单元：默认四个渠道，只返回今天有花费的单元；指标来自单元列表。 */
+  collectUnits(options?: { channels?: ActionChannel[]; plan_ids?: string[] }): Promise<Counted<UnitRow>>;
   /**
    * 历史日报明细（推荐）：一次返回 日期 × 计划 × 单元 × 商品 的每一行，各渠道都在里面。含首尾两天，最多 30 天，不含今天。
    * 真实店铺是让平台生成一份报表再下载解析，不管店铺多大都只要几次请求，一般 20 秒左右。
@@ -232,10 +253,11 @@ export interface Connector {
   /** （旧接口，请求次数多，保留备用）计划历史日报，最多 15 天，不含今天。 */
   collectPlanDaily(options: { start: string; end: string }): Promise<Collected<PlanDailyRow>>;
   /**
-   * 各渠道分时数据：每个渠道每小时一行（没有数据的渠道不返回）。
-   * 不传 date 是今天到目前为止；传更早的日期（最多 30 天前）返回那一天的 24 小时。
+   * 各渠道分时数据：每个渠道每小时一行（没有数据的渠道不返回），另有 account 行（各渠道相加）。
+   * 不传 date 是今天到目前为止；传昨天返回昨天全天。今天和昨天都来自实时报表（末次点击归因），各只要一次请求。
+   * 更早的日期（最多 30 天前）沿用旧查法，请求次数多，平时用不到。
    */
-  collectChannelHourly(options?: { date?: string }): Promise<Collected<ChannelHourRow>>;
+  collectChannelHourly(options?: { date?: string }): Promise<Counted<ChannelHourRow>>;
   collectShop(): Promise<ShopRealtime & { collected_at: string; biz_date: string }>;
   /** 执行动作：前置检查 → 提交 → 独立回读。按顺序逐个执行，返回每个动作的回执。 */
   execute(actions: Action[]): Promise<Receipt[]>;

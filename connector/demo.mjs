@@ -28,12 +28,18 @@ const ITEMS = [
   ["880001", "旅行U型枕 记忆棉护颈"], ["880002", "桌面纸巾盒 轻奢收纳"], ["880003", "便携保温杯 500ml"],
   ["880004", "车载香薰 出风口夹"], ["880005", "折叠收纳箱 大号"], ["880006", "硅胶厨房铲勺套装"],
 ];
-const SCENES = { keyword: "关键词推广", audience: "人群推广", video: "超级短视频", site: "货品全站推广", live: "超级直播" };
+const SCENES = { keyword: "关键词推广", audience: "人群推广", video: "超级短视频", site: "货品全站推广" };
+// 能采数和执行动作的四个渠道。
+const CHANNELS = Object.keys(SCENES);
+// 货品全站的三类计划：全店分组、商品计划、全店托管。其他渠道没有这个属性。
+const SITE_MODES = ["group", "item", "shop"];
+// 演示数据的版本：计划的构成变了就加一，旧的 demo-store.json 会按新构成重建（配置保留）。
+const STORE_VERSION = 2;
 
 function seedPlans() {
   const plans = [];
   // [渠道, 数量, 表现档位列表]：good 好计划 / mid 一般 / bad 差计划
-  const layout = [["keyword", 8], ["audience", 6], ["video", 2], ["site", 1], ["live", 1]];
+  const layout = [["keyword", 8], ["audience", 6], ["video", 2], ["site", 3]];
   // dead：只花钱、没有加购也没有成交，用来演示自动关闭
   const grades = ["good", "good", "mid", "dead", "bad", "bad", "mid", "good"];
   let n = 0;
@@ -47,6 +53,7 @@ function seedPlans() {
       plans.push({
         channel, plan_id: id, plan_name: `${item[1].split(" ")[0]}-${SCENES[channel]}-${i + 1}`,
         scene_name: SCENES[channel], status: n % 9 === 8 ? "pause" : "start", budget,
+        site_mode: channel === "site" ? SITE_MODES[i % SITE_MODES.length] : null,
         grade,
         // 每小时基础花费：好计划烧得快（容易下午断流），差计划也在烧（空烧）
         rate: round(budget * (grade === "good" ? 0.11 : grade === "mid" ? 0.06 : grade === "dead" ? 0.04 : 0.07) * (0.8 + r() * 0.4)),
@@ -67,9 +74,10 @@ function seedPlans() {
 }
 
 function load() {
-  if (existsSync(FILE)) return JSON.parse(readFileSync(FILE, "utf8"));
+  const old = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : null;
+  if (old?.version === STORE_VERSION) return old;
   const { date, hours } = shanghai();
-  const state = { date, ticked_hours: 0, plans: seedPlans(), config: structuredClone(DEFAULT_CONFIG), daily_increase: { date, used: 0 } };
+  const state = { version: STORE_VERSION, date, ticked_hours: 0, plans: seedPlans(), config: old?.config ?? structuredClone(DEFAULT_CONFIG), daily_increase: { date, used: 0 } };
   // 首次打开时把今天已过去的时间补上，页面一上来就有数据
   advance(state, date, hours);
   return state;
@@ -119,10 +127,22 @@ function metrics(spend, p) {
   };
 }
 
+// 平台最低日预算：超级短视频计划、货品全站的全店分组计划是 100 元，其余没有。
+const minBudgetOf = p => (p.channel === "video" || p.site_mode === "group" ? 100 : null);
+
 const planRow = p => ({
   channel: p.channel, plan_id: p.plan_id, plan_name: p.plan_name, scene_name: p.scene_name,
   status: p.status, budget: p.budget, ...metrics(p.spend, p),
+  site_mode: p.site_mode ?? null, min_budget: minBudgetOf(p),
 });
+
+/** 要采哪些渠道：不传就是四个渠道。 */
+function pickChannels(channels) {
+  if (channels === undefined) return CHANNELS;
+  if (!Array.isArray(channels) || !channels.length || new Set(channels).size !== channels.length || channels.some(c => !CHANNELS.includes(c)))
+    throw new Error("channels 只能从 keyword、audience、video、site 里选，至少一个，不能重复");
+  return channels;
+}
 
 function unitRows(p) {
   const total = p.units.reduce((s, u) => s + u.share, 0);
@@ -219,15 +239,20 @@ export const demo = {
       config: state.config, daily_increase_used: state.daily_increase.used,
     };
   },
-  async collectPlans() {
+  // requests 是这次发给平台的请求数。演示店铺不连平台，这里按真实店铺的大致规律给一个模拟值，方便工作台把这一项显示出来。
+  async collectPlans(options = {}) {
     const state = open();
-    const rows = state.plans.map(planRow);
-    return { ...stamp(state), rows, channels: sumChannels(rows) };
+    const channels = pickChannels(options.channels);
+    const rows = state.plans.filter(p => channels.includes(p.channel)).map(planRow);
+    // 真实店铺：每个渠道读一次计划列表（货品全站读两次），再查一次实时报表，另有 4 次登录校验
+    return { ...stamp(state), rows, channels: sumChannels(rows), requests: channels.length + (channels.includes("site") ? 1 : 0) + 5 };
   },
   async collectUnits(options = {}) {
     const state = open();
+    const channels = pickChannels(options.channels);
     const ids = options.plan_ids?.map(String);
-    return { ...stamp(state), rows: state.plans.filter(p => !ids || ids.includes(p.plan_id)).flatMap(unitRows) };
+    const rows = state.plans.filter(p => channels.includes(p.channel) && (!ids || ids.includes(p.plan_id))).flatMap(unitRows);
+    return { ...stamp(state), rows, requests: channels.length * 2 + 4 };
   },
   // 历史日报明细：日期 × 计划 × 单元 × 商品。计划日报、单元日报、商品日报都从这一份汇总出来。
   async collectDailyReport({ start, end }) {
@@ -293,7 +318,7 @@ export const demo = {
     const state = open();
     const date = options.date ?? state.date;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date > state.date) throw new Error("日期格式不对，或者晚于今天");
-    return { ...stamp(state), biz_date: date, rows: channelHours(state, date, date === state.date ? shanghai().hours : 24) };
+    return { ...stamp(state), biz_date: date, rows: channelHours(state, date, date === state.date ? shanghai().hours : 24), requests: 5 };
   },
   async collectShop() {
     const state = open();
@@ -315,7 +340,7 @@ export const demo = {
         out.push(receipt(action, { outcome: "failed", code: "PLATFORM_REJECTED", message: "找不到这个计划或单元" }));
         continue;
       }
-      const stop = check(action, current, state.config, state.daily_increase.used);
+      const stop = check({ ...action, channel: plan.channel, min_budget: minBudgetOf(plan) ?? undefined }, current, state.config, state.daily_increase.used);
       if (stop) { out.push(receipt(action, { ...stop, before: current })); continue; }
       // 提交
       if (action.type === "set_budget") {

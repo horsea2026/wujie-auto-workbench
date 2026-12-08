@@ -2,7 +2,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
 import { demo } from "./demo.mjs";
-import { check, DEFAULT_CONFIG, mergeConfig } from "./guard.mjs";
+import { check, DEFAULT_CONFIG, mergeConfig, minBudget } from "./guard.mjs";
 
 const reset = () => rmSync(new URL("../data/demo-store.json", import.meta.url), { force: true });
 after(reset); // 测试结束后恢复初始状态，不影响正在使用的演示店铺
@@ -10,8 +10,9 @@ after(reset); // 测试结束后恢复初始状态，不影响正在使用的演
 test("采数：计划、单元、商品、店铺都有数据", async () => {
   reset();
   const plans = await demo.collectPlans();
-  assert.equal(plans.rows.length, 18);
-  assert.ok(plans.channels.find(c => c.channel === "keyword"));
+  assert.equal(plans.rows.length, 19);
+  assert.deepEqual(plans.channels.map(c => c.channel).sort(), ["audience", "keyword", "site", "video"]);
+  assert.ok(Number.isInteger(plans.requests) && plans.requests > 0);
   const units = await demo.collectUnits({ plan_ids: [plans.rows[0].plan_id] });
   assert.ok(units.rows.length >= 2);
   assert.ok((await demo.collectItems({ start: "2026-11-01", end: "2026-11-03" })).rows.length > 0);
@@ -25,7 +26,7 @@ test("采数：计划、单元、商品、店铺都有数据", async () => {
   assert.ok(hourly.rows.every(r => Number.isInteger(r.hour) && r.hour >= 0 && r.hour <= 23));
   assert.equal(new Set((await demo.collectChannelHourly({ date: "2026-11-07" })).rows.filter(r => r.channel === "account").map(r => r.hour)).size, 24);
   const daily = await demo.collectPlanDaily({ start: "2026-11-01", end: "2026-11-07" });
-  assert.equal(daily.rows.length, 18 * 7);
+  assert.equal(daily.rows.length, 19 * 7);
   // 历史日报明细：按计划汇总应等于计划日报
   const detail = await demo.collectDailyReport({ start: "2026-11-01", end: "2026-11-07" });
   assert.ok(detail.rows.every(r => r.plan_id && r.unit_id && r.biz_date >= "2026-11-01" && r.biz_date <= "2026-11-07"));
@@ -77,4 +78,45 @@ test("安全上限的默认值和最高值", () => {
   assert.throws(() => mergeConfig(DEFAULT_CONFIG, { limits: { max_daily_increase_total: 100001 } }), /100000/);
   assert.throws(() => mergeConfig(DEFAULT_CONFIG, { limits: { max_plan_budget: 10001 } }), /10000/);
   assert.throws(() => mergeConfig(DEFAULT_CONFIG, { limits: { max_single_increase: 1001 } }), /1000/);
+});
+
+test("四个渠道：可以只采其中几个；货品全站有三类计划", async () => {
+  reset();
+  const all = (await demo.collectPlans()).rows;
+  assert.deepEqual(all.filter(p => p.channel === "site").map(p => p.site_mode).sort(), ["group", "item", "shop"]);
+  assert.ok(all.filter(p => p.channel !== "site").every(p => p.site_mode === null));
+  assert.equal(all.filter(p => p.channel === "video").length, 2);
+  const some = await demo.collectPlans({ channels: ["video", "site"] });
+  assert.deepEqual([...new Set(some.rows.map(p => p.channel))].sort(), ["site", "video"]);
+  const units = await demo.collectUnits({ channels: ["site"] });
+  assert.ok(units.rows.length > 0 && units.rows.every(u => u.channel === "site"));
+  assert.ok(Number.isInteger(units.requests));
+  await assert.rejects(demo.collectPlans({ channels: ["live"] }));
+  await assert.rejects(demo.collectPlans({ channels: [] }));
+  const hourly = await demo.collectChannelHourly();
+  assert.ok(hourly.rows.every(r => ["keyword", "audience", "video", "site", "account"].includes(r.channel)));
+  assert.ok(Number.isInteger(hourly.requests));
+});
+
+test("最低日预算：超级短视频和全店分组计划低于 100 元不执行", async () => {
+  reset();
+  const plans = (await demo.collectPlans()).rows;
+  for (const p of plans) assert.equal(p.min_budget, p.channel === "video" || p.site_mode === "group" ? 100 : null);
+  await demo.setConfig({ test_mode: { enabled: false } });
+  const act = (plan, target, id) => ({ id, type: "set_budget", channel: plan.channel, plan_id: plan.plan_id, expected_current: plan.budget, target });
+  const video = plans.find(p => p.channel === "video"), group = plans.find(p => p.site_mode === "group");
+  const item = plans.find(p => p.site_mode === "item"), keyword = plans.find(p => p.channel === "keyword");
+  const [a, b, c, d, e] = await demo.execute([act(video, 99, "m1"), act(group, 60, "m2"), act(item, 60, "m3"), act(keyword, 60, "m4"), act(video, 100, "m5")]);
+  assert.deepEqual([a.outcome, a.code], ["blocked", "MIN_BUDGET"]);
+  assert.deepEqual([b.outcome, b.code], ["blocked", "MIN_BUDGET"]);
+  assert.equal(c.outcome, "confirmed"); // 商品计划没有最低值
+  assert.equal(d.outcome, "confirmed");
+  assert.equal(e.outcome, "confirmed"); // 正好 100 元可以
+  // 放行检查本身：动作没带 min_budget 时，超级短视频按 100 元算
+  const config = mergeConfig(DEFAULT_CONFIG, { test_mode: { enabled: false } });
+  assert.equal(minBudget({ channel: "video" }), 100);
+  assert.equal(minBudget({ channel: "site" }), 0);
+  assert.equal(minBudget({ channel: "site", min_budget: 100 }), 100);
+  assert.equal(check({ type: "set_budget", channel: "video", plan_id: "1", expected_current: 200, target: 90 }, 200, config, 0).code, "MIN_BUDGET");
+  assert.equal(check({ type: "set_budget", channel: "audience", plan_id: "1", expected_current: 200, target: 90 }, 200, config, 0), null);
 });
