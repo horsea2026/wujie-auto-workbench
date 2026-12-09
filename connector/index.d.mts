@@ -43,11 +43,48 @@ export interface PlanRow {
   min_budget: number | null;
 }
 
-export interface UnitRow extends Omit<PlanRow, "budget" | "plan_name" | "scene_name" | "site_mode" | "min_budget"> {
+/**
+ * 今天有花费的一个单元。指标来自按单元的实时报表（末次点击归因），和计划同口径。
+ * status 为 "deleted" 的是已删除单元：平台单元列表里已经没有它，只有当天删除前的花费；不能对它执行动作，item_id、item_name 为 null。
+ */
+export interface UnitRow extends Omit<PlanRow, "budget" | "plan_name" | "scene_name" | "site_mode" | "min_budget" | "status"> {
+  status: "start" | "pause" | "deleted";
   unit_id: string;
   unit_name: string;
   item_id: string | null;
   item_name: string | null;
+}
+
+/** 全量读法带回的完整单元清单里的一项：只有身份信息，没有指标。 */
+export interface UnitIdentity {
+  channel: ActionChannel;
+  plan_id: string;
+  unit_id: string;
+  unit_name: string;
+  status: "start" | "pause";
+  item_id: string | null;
+  item_name: string | null;
+}
+
+/** 单元采集里每个渠道的小结。complete 为 false 表示这个渠道的单元报表没取全，rows 里它的指标是单元列表的数（成交偏高）。 */
+export interface UnitChannelSummary {
+  channel: ActionChannel;
+  complete: boolean;
+  units: number;
+  spend: number;
+}
+
+export interface UnitCollection {
+  collected_at: string;
+  biz_date: string;
+  /** 今天有花费的单元，按花费从高到低。两种读法得到的 rows 相同。 */
+  rows: UnitRow[];
+  channels: UnitChannelSummary[];
+  /** 这次用的读法。 */
+  scope: "spent" | "all";
+  /** 只有 scope 为 "all" 时才有：关键词、人群全部单元的清单（含没花钱的）。 */
+  all_units?: UnitIdentity[];
+  requests: number | null;
 }
 
 export interface ItemRow {
@@ -169,7 +206,7 @@ export type ReceiptOutcome =
 export interface Receipt {
   id: string;
   outcome: ReceiptOutcome;
-  /** OK / TEST_MODE_BLOCKED / LIMIT_EXCEEDED / CURRENT_CHANGED / LOWER_ONLY / SPEND_LIMIT / MIN_BUDGET / MIDNIGHT / PLATFORM_REJECTED / SUBMIT_UNKNOWN / READBACK_MISMATCH 等 */
+  /** OK / TEST_MODE_BLOCKED / LIMIT_EXCEEDED / CURRENT_CHANGED / LOWER_ONLY / SPEND_LIMIT / MIN_BUDGET / UNIT_DELETED / MIDNIGHT / PLATFORM_REJECTED / SUBMIT_UNKNOWN / READBACK_MISMATCH 等 */
   code: string;
   message: string;
   before: number | Status | null;
@@ -235,7 +272,10 @@ export interface Connector {
    */
   collectPlans(options?: { channels?: ActionChannel[] }): Promise<Counted<PlanRow> & { channels: ChannelRow[] }>;
   /** 单元：默认四个渠道，只返回今天有花费的单元；指标来自单元列表。 */
-  collectUnits(options?: { channels?: ActionChannel[]; plan_ids?: string[] }): Promise<Counted<UnitRow>>;
+  /**
+   * scope 默认 "spent"：只查今天有花费的计划的单元。"all" 是每天读一次的全量读法（关键词、人群不带计划读全部单元），另带回 all_units。
+   */
+  collectUnits(options?: { channels?: ActionChannel[]; plan_ids?: string[]; scope?: "spent" | "all" }): Promise<UnitCollection>;
   /**
    * 历史日报明细（推荐）：一次返回 日期 × 计划 × 单元 × 商品 的每一行，各渠道都在里面。含首尾两天，最多 30 天，不含今天。
    * 真实店铺是让平台生成一份报表再下载解析，不管店铺多大都只要几次请求，一般 20 秒左右。

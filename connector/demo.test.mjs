@@ -120,3 +120,32 @@ test("最低日预算：超级短视频和全店分组计划低于 100 元不执
   assert.equal(check({ type: "set_budget", channel: "video", plan_id: "1", expected_current: 200, target: 90 }, 200, config, 0).code, "MIN_BUDGET");
   assert.equal(check({ type: "set_budget", channel: "audience", plan_id: "1", expected_current: 200, target: 90 }, 200, config, 0), null);
 });
+
+test("单元：只返回有花费的单元；全量读法另带完整清单；已删除单元不能执行动作", async () => {
+  reset();
+  const plans = (await demo.collectPlans()).rows;
+  const spent = await demo.collectUnits();
+  assert.equal(spent.scope, "spent");
+  assert.equal(spent.all_units, undefined);
+  // 只有有花费计划下、自己也有花费的单元，按花费从高到低
+  const spentPlans = new Set(plans.filter(p => p.spend > 0).map(p => p.plan_id));
+  assert.ok(spent.rows.length > 0 && spent.rows.every(u => u.spend > 0 && spentPlans.has(u.plan_id)));
+  assert.deepEqual(spent.rows.map(u => u.spend), [...spent.rows.map(u => u.spend)].sort((a, b) => b - a));
+  // 每个渠道的单元花费合计等于这个渠道计划花费合计（差在分摊时的四舍五入）
+  for (const c of spent.channels) {
+    assert.equal(c.complete, true);
+    const planSpend = plans.filter(p => p.channel === c.channel).reduce((s, p) => s + p.spend, 0);
+    assert.ok(Math.abs(c.spend - planSpend) < 0.5, `${c.channel} ${c.spend} ${planSpend}`);
+  }
+  // 全量读法：有花费的单元完全相同，另带关键词、人群全部单元的清单（没有指标，不含已删除单元）
+  const full = await demo.collectUnits({ scope: "all" });
+  assert.deepEqual(full.rows.map(u => u.unit_id), spent.rows.map(u => u.unit_id));
+  assert.ok(full.all_units.length > 0 && full.all_units.every(u => ["keyword", "audience"].includes(u.channel) && u.spend === undefined && u.status !== "deleted"));
+  await assert.rejects(demo.collectUnits({ scope: "everything" }));
+  // 已删除单元：出现在有花费的单元里，不能执行动作
+  const gone = spent.rows.filter(u => u.status === "deleted");
+  assert.equal(gone.length, 1);
+  assert.equal(gone[0].item_id, null);
+  const [r] = await demo.execute([{ id: "d1", type: "pause_unit", channel: gone[0].channel, plan_id: gone[0].plan_id, unit_id: gone[0].unit_id, target: "pause" }]);
+  assert.deepEqual([r.outcome, r.code], ["failed", "UNIT_DELETED"]);
+});

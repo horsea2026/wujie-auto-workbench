@@ -34,7 +34,7 @@ const CHANNELS = Object.keys(SCENES);
 // 货品全站的三类计划：全店分组、商品计划、全店托管。其他渠道没有这个属性。
 const SITE_MODES = ["group", "item", "shop"];
 // 演示数据的版本：计划的构成变了就加一，旧的 demo-store.json 会按新构成重建（配置保留）。
-const STORE_VERSION = 2;
+const STORE_VERSION = 3;
 
 function seedPlans() {
   const plans = [];
@@ -67,6 +67,8 @@ function seedPlans() {
           return { unit_id: `${id}${u + 1}`, unit_name: `${it[1].split(" ")[0]}-单元${u + 1}`, item_id: it[0], item_name: it[1], status: "start", share: 0.5 + r() };
         }),
       });
+      // 第一条关键词计划里放一个“已删除单元”：平台单元列表里已经没有它，只有当天删除前的花费还在报表里。
+      if (n === 0) plans[0].units.push({ unit_id: `${id}9`, unit_name: "已删除的旧单元", item_id: null, item_name: null, status: "deleted", share: 0.2 });
       n++;
     }
   }
@@ -144,6 +146,7 @@ function pickChannels(channels) {
   return channels;
 }
 
+// 单元当天的数据。指标口径和计划一样，是实时报表的末次点击归因。
 function unitRows(p) {
   const total = p.units.reduce((s, u) => s + u.share, 0);
   return p.units.map(u => ({
@@ -247,12 +250,26 @@ export const demo = {
     // 真实店铺：每个渠道读一次计划列表（货品全站读两次），再查一次实时报表，另有 4 次登录校验
     return { ...stamp(state), rows, channels: sumChannels(rows), requests: channels.length + (channels.includes("site") ? 1 : 0) + 5 };
   },
+  // 单元：默认（scope 为 "spent"）只查今天有花费的计划，返回有花费的单元，按花费从高到低；
+  // scope 为 "all" 是每天那一次全量读法，另外带回关键词、人群全部单元的清单 all_units（没有指标）。两种读法的 rows 相同。
   async collectUnits(options = {}) {
     const state = open();
     const channels = pickChannels(options.channels);
+    const scope = options.scope ?? "spent";
+    if (!["spent", "all"].includes(scope)) throw new Error('scope 只能是 "spent" 或 "all"');
     const ids = options.plan_ids?.map(String);
-    const rows = state.plans.filter(p => channels.includes(p.channel) && (!ids || ids.includes(p.plan_id))).flatMap(unitRows);
-    return { ...stamp(state), rows, requests: channels.length * 2 + 4 };
+    const plans = state.plans.filter(p => channels.includes(p.channel) && (!ids || ids.includes(p.plan_id)));
+    const rows = plans.filter(p => p.spend > 0).flatMap(unitRows).filter(u => u.spend > 0).sort((a, b) => b.spend - a.spend);
+    const summary = channels.map(channel => {
+      const own = rows.filter(r => r.channel === channel);
+      return { channel, complete: true, units: own.length, spend: round(own.reduce((s, r) => s + r.spend, 0)) };
+    });
+    // 真实店铺：每个渠道读一次计划列表（货品全站读两次）、查一次计划报表；有花费的渠道再各读一次单元列表、查一次单元报表；另有 4 次登录校验
+    const spentChannels = summary.filter(c => c.units > 0).length;
+    const requests = channels.length + (channels.includes("site") ? 1 : 0) + 1 + spentChannels * 2 + 4;
+    const all_units = plans.filter(p => ["keyword", "audience"].includes(p.channel)).flatMap(p => p.units.filter(u => u.status !== "deleted").map(u => ({
+      channel: p.channel, plan_id: p.plan_id, unit_id: u.unit_id, unit_name: u.unit_name, status: u.status, item_id: u.item_id, item_name: u.item_name })));
+    return { ...stamp(state), rows, channels: summary, scope, ...(scope === "all" ? { all_units } : {}), requests };
   },
   // 历史日报明细：日期 × 计划 × 单元 × 商品。计划日报、单元日报、商品日报都从这一份汇总出来。
   async collectDailyReport({ start, end }) {
@@ -263,8 +280,8 @@ export const demo = {
     const keys = ["cart_count", "orders", "impressions", "clicks", "cart_direct", "orders_direct"];
     const rows = [];
     for (const date of list) for (const p of state.plans) {
-      const day = historyDay(p, date); const total = p.units.reduce((s, u) => s + u.share, 0);
-      for (const u of p.units) {
+      const day = historyDay(p, date); const units = p.units.filter(u => u.status !== "deleted"), total = units.reduce((s, u) => s + u.share, 0);
+      for (const u of units) {
         const k = u.share / total;
         rows.push({ biz_date: date, channel: p.channel, plan_id: p.plan_id, plan_name: p.plan_name, unit_id: u.unit_id, unit_name: u.unit_name,
           item_id: u.item_id, item_name: u.item_name, spend: round(day.spend * k), gmv: round(day.gmv * k),
@@ -287,8 +304,8 @@ export const demo = {
       if (date >= state.date) continue; // 今天的商品数据用单元数据汇总
       const map = new Map();
       for (const p of state.plans) {
-        const day = historyDay(p, date); const total = p.units.reduce((s, u) => s + u.share, 0);
-        for (const u of p.units) {
+        const day = historyDay(p, date); const units = p.units.filter(u => u.status !== "deleted"), total = units.reduce((s, u) => s + u.share, 0);
+        for (const u of units) {
           const key = u.item_id + p.channel, k = u.share / total;
           const it = map.get(key) ?? { item_id: u.item_id, item_name: u.item_name, channel: p.channel, biz_date: date, spend: 0, cart_count: 0, orders: 0, gmv: 0, impressions: 0, clicks: 0, cart_direct: 0, orders_direct: 0 };
           it.spend += day.spend * k; it.cart_count += day.cart_count * k; it.orders += day.orders * k; it.gmv += day.gmv * k;
@@ -338,6 +355,10 @@ export const demo = {
       const { plan, unit, current } = currentOf(state, action);
       if (!plan || (action.type.endsWith("_unit") && !unit)) {
         out.push(receipt(action, { outcome: "failed", code: "PLATFORM_REJECTED", message: "找不到这个计划或单元" }));
+        continue;
+      }
+      if (unit?.status === "deleted") {
+        out.push(receipt(action, { outcome: "failed", code: "UNIT_DELETED", message: "这个单元已经删除，平台上已经没有它，不能对它执行动作", before: "deleted" }));
         continue;
       }
       const stop = check({ ...action, channel: plan.channel, min_budget: minBudgetOf(plan) ?? undefined }, current, state.config, state.daily_increase.used);
