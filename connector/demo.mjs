@@ -68,6 +68,8 @@ function seedPlans() {
         }),
       });
       // 第一条关键词计划里放一个“已删除单元”：平台单元列表里已经没有它，只有当天删除前的花费还在报表里。
+      // 人群渠道里放一条周期预算计划（人群超市）：没有日预算，不能在计划上开关，只能开关它的单元。它是“只花钱没转化”的那一档，用来演示按单元关闭计划。
+      if (n === 11) Object.assign(plans[n], { plan_name: `人群超市_${item[1].split(" ")[0]}`, budget: null, period: { total: 2000, before: 3, after: 10 } });
       if (n === 0) plans[0].units.push({ unit_id: `${id}9`, unit_name: "已删除的旧单元", item_id: null, item_name: null, status: "deleted", share: 0.2 });
       n++;
     }
@@ -132,10 +134,16 @@ function metrics(spend, p) {
 // 平台最低日预算：超级短视频计划、货品全站的全店分组计划是 100 元，其余没有。
 const minBudgetOf = p => (p.channel === "video" || p.site_mode === "group" ? 100 : null);
 
-const planRow = p => ({
+const shiftDate = (date, n) => new Date(Date.parse(date + "T00:00:00Z") + n * 86400_000).toISOString().slice(0, 10);
+// 周期预算计划的开关按单元推算：至少一个单元开着就是投放中。
+const statusOf = p => (p.period ? (p.units.some(u => u.status === "start") ? "start" : "pause") : p.status);
+const planRow = (p, date) => ({
   channel: p.channel, plan_id: p.plan_id, plan_name: p.plan_name, scene_name: p.scene_name,
-  status: p.status, budget: p.budget, ...metrics(p.spend, p),
+  status: statusOf(p), budget: p.budget, ...metrics(p.spend, p),
   site_mode: p.site_mode ?? null, min_budget: minBudgetOf(p),
+  budget_type: p.period ? "period" : "daily", period_budget: p.period ? p.period.total : null,
+  period_start: p.period ? shiftDate(date, -p.period.before) : null, period_end: p.period ? shiftDate(date, p.period.after) : null,
+  period_units: p.period ? p.units.filter(u => u.status !== "deleted").map(u => ({ unit_id: u.unit_id, status: u.status })) : null,
 });
 
 /** 要采哪些渠道：不传就是四个渠道。 */
@@ -223,7 +231,7 @@ function currentOf(state, action) {
   const plan = state.plans.find(p => p.plan_id === String(action.plan_id));
   if (!plan) return { plan: null };
   if (action.type === "set_budget") return { plan, current: plan.budget };
-  if (action.type.endsWith("_plan")) return { plan, current: plan.status };
+  if (action.type.endsWith("_plan")) return { plan, current: statusOf(plan) };
   const unit = plan.units.find(u => u.unit_id === String(action.unit_id));
   return { plan, unit, current: unit?.status ?? null };
 }
@@ -246,7 +254,7 @@ export const demo = {
   async collectPlans(options = {}) {
     const state = open();
     const channels = pickChannels(options.channels);
-    const rows = state.plans.filter(p => channels.includes(p.channel)).map(planRow);
+    const rows = state.plans.filter(p => channels.includes(p.channel)).map(p => planRow(p, state.date));
     // 真实店铺：每个渠道读一次计划列表（货品全站读两次），再查一次实时报表，另有 4 次登录校验
     return { ...stamp(state), rows, channels: sumChannels(rows), requests: channels.length + (channels.includes("site") ? 1 : 0) + 5 };
   },
@@ -339,7 +347,7 @@ export const demo = {
   },
   async collectShop() {
     const state = open();
-    const promo = state.plans.map(planRow);
+    const promo = state.plans.map(p => planRow(p, state.date));
     const promoGmv = promo.reduce((s, r) => s + r.gmv, 0);
     const pay = round(promoGmv * 1.6); // 假设推广成交占全店六成多
     return {
@@ -359,6 +367,10 @@ export const demo = {
       }
       if (unit?.status === "deleted") {
         out.push(receipt(action, { outcome: "failed", code: "UNIT_DELETED", message: "这个单元已经删除，平台上已经没有它，不能对它执行动作", before: "deleted" }));
+        continue;
+      }
+      if (plan.period && !action.type.endsWith("_unit")) {
+        out.push(receipt(action, { outcome: "failed", code: "PLATFORM_REJECTED", message: "周期预算计划没有日预算，也不能在计划上开关，只能开关它的单元", before: current }));
         continue;
       }
       const stop = check({ ...action, channel: plan.channel, min_budget: minBudgetOf(plan) ?? undefined }, current, state.config, state.daily_increase.used);

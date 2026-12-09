@@ -149,3 +149,25 @@ test("单元：只返回有花费的单元；全量读法另带完整清单；�
   const [r] = await demo.execute([{ id: "d1", type: "pause_unit", channel: gone[0].channel, plan_id: gone[0].plan_id, unit_id: gone[0].unit_id, target: "pause" }]);
   assert.deepEqual([r.outcome, r.code], ["failed", "UNIT_DELETED"]);
 });
+
+test("周期预算计划：没有日预算，不能在计划上开关，只能开关单元", async () => {
+  reset();
+  const plans = (await demo.collectPlans()).rows;
+  const period = plans.filter(p => p.budget_type === "period");
+  assert.equal(period.length, 1);
+  const [p] = period;
+  assert.deepEqual([p.channel, p.budget, p.status], ["audience", null, "start"]);
+  assert.ok(p.period_budget > 0 && p.period_start <= p.period_end && p.period_units.length > 0);
+  assert.ok(plans.filter(x => x.budget_type === "daily").every(x => x.period_budget === null && x.period_units === null));
+  await demo.setConfig({ test_mode: { enabled: true, plan_ids: [p.plan_id] } });
+  // 计划维度的动作平台不支持
+  const [r] = await demo.execute([{ id: "p1", type: "pause_plan", channel: p.channel, plan_id: p.plan_id, expected_current: "start", target: "pause", reason: "测试" }]);
+  assert.deepEqual([r.outcome, r.code], ["failed", "PLATFORM_REJECTED"]);
+  // 关掉全部单元，计划就是暂停；再开一个单元，计划又是开启
+  const off = await demo.execute(p.period_units.map((u, i) => ({ id: "u" + i, type: "pause_unit", channel: p.channel, plan_id: p.plan_id, unit_id: u.unit_id, expected_current: "start", target: "pause", reason: "测试" })));
+  assert.ok(off.every(x => x.outcome === "confirmed"));
+  assert.equal((await demo.collectPlans()).rows.find(x => x.plan_id === p.plan_id).status, "pause");
+  const [on] = await demo.execute([{ id: "s1", type: "start_unit", channel: p.channel, plan_id: p.plan_id, unit_id: p.period_units[0].unit_id, expected_current: "pause", target: "start", reason: "测试" }]);
+  assert.equal(on.outcome, "confirmed");
+  assert.equal((await demo.collectPlans()).rows.find(x => x.plan_id === p.plan_id).status, "start");
+});

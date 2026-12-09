@@ -41,13 +41,25 @@ export interface PlanRow {
   site_mode: "shop" | "group" | "item" | null;
   /** 平台最低日预算（元）：超级短视频计划、货品全站的全店分组计划是 100；其余为 null。 */
   min_budget: number | null;
+  /**
+   * 预算类型："daily" 是普通的每日预算；"period" 是周期预算计划（人群超市、流量金卡）。
+   * 周期预算计划没有日预算（budget 为 null），不能改日预算，也不能在计划上开关：
+   * 关掉计划里全部单元就是关计划，开任意一个单元就是开计划。它的 status 是按单元推算的。
+   */
+  budget_type: "daily" | "period";
+  /** 周期总预算（元）和投放起止日；普通计划、长期投放的周期预算计划为 null。 */
+  period_budget: number | null;
+  period_start: string | null;
+  period_end: string | null;
+  /** 周期预算计划下全部单元和开关状态；普通计划为 null，平台没带全时也为 null（这时不要对它执行开关）。 */
+  period_units: { unit_id: string; status: "start" | "pause" }[] | null;
 }
 
 /**
  * 今天有花费的一个单元。指标来自按单元的实时报表（末次点击归因），和计划同口径。
  * status 为 "deleted" 的是已删除单元：平台单元列表里已经没有它，只有当天删除前的花费；不能对它执行动作，item_id、item_name 为 null。
  */
-export interface UnitRow extends Omit<PlanRow, "budget" | "plan_name" | "scene_name" | "site_mode" | "min_budget" | "status"> {
+export interface UnitRow extends Omit<PlanRow, "budget" | "plan_name" | "scene_name" | "site_mode" | "min_budget" | "status" | "budget_type" | "period_budget" | "period_start" | "period_end" | "period_units"> {
   status: "start" | "pause" | "deleted";
   unit_id: string;
   unit_name: string;
