@@ -274,6 +274,26 @@ export interface ConnectorStatus {
     /** 最近一次备用空间也没做成的时间和原因；工作台重启后清空。 */
     last_standby_error?: { at: string; code: string } | null;
   };
+  /** 掉线后自动登录的情况，只在真实店铺模式下有。 */
+  auto_login?: {
+    /** 有没有开启（connector/config.json 里的 auto_login.enabled）。 */
+    enabled: boolean;
+    /** 上一次没成功的原因要人到 ego 浏览器里处理（滑块、短信、密码等），处理好之前不再自动尝试。 */
+    waiting_for_person: boolean;
+    /** 最近一次自动登录的结果；还没试过是 null。 */
+    last: {
+      at: string;
+      ok: boolean;
+      code: string;
+      /** 成功时是怎么恢复的：already 本来就登录着；entry 千牛首页直接进得去；saved 用浏览器已存密码登录。 */
+      via?: string;
+      /** 没成功时停在哪一步（固定的词）和对应的中文说明。 */
+      stage?: string;
+      stage_text?: string;
+      /** 没成功时浏览器停在哪个页面：只有域名和路径。 */
+      where?: string;
+    } | null;
+  };
 }
 
 export interface Connector {
