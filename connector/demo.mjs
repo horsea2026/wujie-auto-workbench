@@ -128,6 +128,8 @@ function metrics(spend, p) {
     orders: Math.floor(gmv / 59), gmv, roi: ratio(gmv, spend), cpc: ratio(spend, clicks),
     // 直接加购、直接成交：点了广告的这个商品本身带来的那部分
     cart_direct: Math.floor(cart_count * 0.7), orders_direct: Math.floor(Math.floor(gmv / 59) * 0.8),
+    // 直接成交金额和直接投产比：演示店铺里按总成交的七成五算
+    gmv_direct: round(gmv * 0.75), roi_direct: ratio(round(gmv * 0.75), spend),
   };
 }
 
@@ -292,7 +294,7 @@ export const demo = {
       for (const u of units) {
         const k = u.share / total;
         rows.push({ biz_date: date, channel: p.channel, plan_id: p.plan_id, plan_name: p.plan_name, unit_id: u.unit_id, unit_name: u.unit_name,
-          item_id: u.item_id, item_name: u.item_name, spend: round(day.spend * k), gmv: round(day.gmv * k),
+          item_id: u.item_id, item_name: u.item_name, spend: round(day.spend * k), gmv: round(day.gmv * k), gmv_direct: round(day.gmv_direct * k),
           ...Object.fromEntries(keys.map(key => [key, Math.round(day[key] * k)])) });
       }
     }
@@ -350,10 +352,24 @@ export const demo = {
     const promo = state.plans.map(p => planRow(p, state.date));
     const promoGmv = promo.reduce((s, r) => s + r.gmv, 0);
     const pay = round(promoGmv * 1.6); // 假设推广成交占全店六成多
+    const cart = Math.round(promo.reduce((s, r) => s + r.cart_count, 0) * 1.4);
+    // 分时：今天到当前小时、昨天全天，每个整点是当天到这个小时为止的累计值。今天最后一个小时等于上面的实时合计。
+    const now = shanghai().hours, yesterday = shiftDate(state.date, -1);
+    const yPay = round(state.plans.reduce((s, p) => s + historyDay(p, yesterday).gmv, 0) * 1.6);
+    const yCart = Math.round(state.plans.reduce((s, p) => s + historyDay(p, yesterday).cart_count, 0) * 1.4);
+    const hours = (total, cartTotal, upto) => {
+      const last = Math.min(23, Math.floor(upto)), weights = [];
+      for (let h = 0; h <= last; h++) weights.push(curve(h) * Math.min(1, upto - h));
+      const all = weights.reduce((s, w) => s + w, 0) || 1;
+      let acc = 0;
+      return weights.map((w, hour) => { acc += w; const k = hour === last ? 1 : acc / all;
+        return { hour, pay_amount: round(total * k), net_pay_amount: round(total * 0.88 * k), cart_users: Math.round(cartTotal * k) }; });
+    };
     return {
       ...stamp(state), statistic_time: new Date().toISOString(),
-      pay_amount: pay, net_pay_amount: round(pay * 0.88),
-      cart_users: Math.round(promo.reduce((s, r) => s + r.cart_count, 0) * 1.4),
+      pay_amount: pay, net_pay_amount: round(pay * 0.88), cart_users: cart,
+      hourly: { statistic_time: new Date().toISOString(), days: [
+        { biz_date: state.date, rows: hours(pay, cart, now) }, { biz_date: yesterday, rows: hours(yPay, yCart, 24) }] },
     };
   },
   async execute(actions) {

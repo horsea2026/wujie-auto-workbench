@@ -188,6 +188,8 @@ a.stat-card:hover { border-color: var(--border-strong); box-shadow: var(--shadow
 .sort-button svg { opacity: 0.45; }
 th[aria-sort] .sort-button { color: var(--text); font-weight: 600; }
 th[aria-sort] .sort-button svg { opacity: 1; }
+/* 数字列：排序图标放在表头文字左边，表头文字的右边和下面数字的右边对在同一条竖线上。 */
+.data-table th.num .sort-button { flex-direction: row-reverse; }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .toolbar .grow { flex: 1; }
 .search { position: relative; display: inline-flex; }
@@ -298,6 +300,8 @@ th[aria-sort] .sort-button svg { opacity: 1; }
 .compare-cell b { display: block; font-weight: 500; }
 .compare-table tr.total .compare-cell b { font-weight: 600; }
 .compare-cell small { display: block; font-size: var(--font-label); font-weight: 400; color: var(--text-muted); }
+/* 对比表：指标表头和数字都靠右，右边对在同一条竖线上。 */
+.compare-table thead tr:last-child th:not(.label), .compare-table td { text-align: right; padding-right: 16px; }
 .dashed-link { padding: 0; border: none; border-bottom: 1px dashed var(--border-strong); border-radius: 0; background: none; font-weight: 500; cursor: pointer; }
 .dashed-link:hover { border-bottom-color: var(--accent); color: var(--accent); }
 /* 下拉菜单：details 做的浮层。 */

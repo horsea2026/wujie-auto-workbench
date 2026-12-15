@@ -37,6 +37,10 @@ export interface PlanRow {
   /** 直接购物车数、直接成交笔数：点了广告的这个商品本身带来的加购和成交。 */
   cart_direct: number | null;
   orders_direct: number | null;
+  /** 直接成交金额（元）：点了广告的这个商品本身带来的成交金额。平台这一轮没给时为 null。 */
+  gmv_direct: number | null;
+  /** 直接投产比 = 直接成交金额 / 花费；花费为 0 或直接成交金额缺失时为 null。 */
+  roi_direct: number | null;
   /** 货品全站的计划类型："shop" 全店托管、"group" 全店分组、"item" 商品计划；其他渠道为 null。 */
   site_mode: "shop" | "group" | "item" | null;
   /** 平台最低日预算（元）：超级短视频计划、货品全站的全店分组计划是 100；其余为 null。 */
@@ -141,6 +145,8 @@ export interface DailyReportRow {
   orders: number | null;
   orders_direct: number | null;
   gmv: number | null;
+  /** 直接成交金额（元）；导出的报表里没有这一列时为 null。 */
+  gmv_direct: number | null;
 }
 
 export interface PlanDailyRow {
@@ -177,6 +183,21 @@ export interface ShopRealtime {
   /** 净支付金额（去掉退款）。 */
   net_pay_amount: number | null;
   cart_users: number | null;
+}
+
+/** 店铺分时里一个整点的数：都是当天从 0 点到这个小时结束的**累计值**，不是这一个小时内的量。 */
+export interface ShopHourRow {
+  /** 0–23。 */
+  hour: number;
+  pay_amount: number | null;
+  net_pay_amount: number | null;
+  cart_users: number | null;
+}
+
+/** 店铺分时：今天（到当前小时，当前小时的数还在涨）和昨天（0–23 点）两天。 */
+export interface ShopHourly {
+  statistic_time: string;
+  days: { biz_date: string; rows: ShopHourRow[] }[];
 }
 
 export interface Collected<T> {
@@ -330,7 +351,8 @@ export interface Connector {
    * 更早的日期（最多 30 天前）沿用旧查法，请求次数多，平时用不到。
    */
   collectChannelHourly(options?: { date?: string }): Promise<Counted<ChannelHourRow>>;
-  collectShop(): Promise<ShopRealtime & { collected_at: string; biz_date: string }>;
+  /** 店铺实时合计；hourly 是今天和昨天每个整点的累计值，这一轮没读到时为 null。 */
+  collectShop(): Promise<ShopRealtime & { collected_at: string; biz_date: string; hourly: ShopHourly | null }>;
   /** 执行动作：前置检查 → 提交 → 独立回读。按顺序逐个执行，返回每个动作的回执。 */
   execute(actions: Action[]): Promise<Receipt[]>;
   /** 只回读、不提交。用于处理 uncertain 的动作。 */

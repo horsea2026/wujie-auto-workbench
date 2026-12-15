@@ -81,6 +81,46 @@ export function layoutCheck(): LayoutIssue[] {
     else if (!el.querySelector("table")) issues.push({ kind: "横向滚动", el, message: `这一块内容比容器宽 ${el.scrollWidth - el.clientWidth}px，出现了横向滚动条。` });
   }
 
+  // 四、表格里，表头和它下面的数字要朝同一边对齐，数字不能被格子截掉。
+  const side = (el: Element) => { const a = getComputedStyle(el).textAlign; return a === "right" || a === "end" ? "右" : a === "center" ? "中" : "左"; };
+  // 一格里文字最靠右的位置（不算图标）。
+  const textRight = (el: Element) => {
+    let right = -Infinity;
+    const texts = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+      if (!node.textContent?.trim()) continue;
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) right = Math.max(right, r.right);
+    }
+    return right;
+  };
+  for (const table of root.querySelectorAll("table")) {
+    if (table.closest(SKIP)) continue;
+    const heads = [...table.querySelectorAll("thead th")].filter(th => (th as HTMLTableCellElement).colSpan === 1 && th.textContent?.trim());
+    const row = table.querySelector("tbody tr");
+    if (!row || !heads.length) continue;
+    for (const cell of row.children) {
+      if (!cell.textContent?.trim() || cell.querySelector("input, select, button.btn")) continue;
+      const c = cell.getBoundingClientRect();
+      if (!visible(c)) continue;
+      // 多层表头时，取和这一格左右边都对得上的那个表头格。
+      const head = heads.filter(th => { const h = th.getBoundingClientRect(); return Math.abs(h.left - c.left) < 2 && Math.abs(h.right - c.right) < 2; }).pop();
+      if (!head) continue;
+      if (side(head) !== side(cell) && (side(head) === "右" || side(cell) === "右")) {
+        issues.push({ kind: "对齐", el: head, message: `表头“${head.textContent!.trim().slice(0, 10)}”靠${side(head)}，下面的内容靠${side(cell)}，没有对在一条线上。数字列的表头和数字都靠右。` });
+      } else if (side(cell) === "右") {
+        // 都靠右时，再量文字本身：表头文字的右边要和数字的右边对齐（排序图标不算）。
+        const diff = Math.abs(textRight(head) - textRight(cell));
+        if (diff > 2) issues.push({ kind: "对齐", el: head, message: `表头“${head.textContent!.trim().slice(0, 10)}”的文字右边和下面数字的右边差了 ${Math.round(diff)}px。数字的右边要对齐表头文字的右边。` });
+      }
+    }
+    for (const cell of table.querySelectorAll<HTMLElement>("tbody td")) {
+      if (cell.scrollWidth > cell.clientWidth + 2 && getComputedStyle(cell).overflowX !== "visible" && !cell.querySelector(".name-clip")) {
+        issues.push({ kind: "对齐", el: cell, message: `表格里“${cell.innerText.trim().slice(0, 10)}”比格子宽，被截掉了一部分。` });
+      }
+    }
+  }
+
   // 同一个元素同一类问题只报一次
   const seen = new Set<string>();
   return issues.filter(i => { const k = i.kind + "|" + i.message; if (seen.has(k)) return false; seen.add(k); return true; });

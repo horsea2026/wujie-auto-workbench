@@ -1,0 +1,27 @@
+/* 图表：总览“今日分时”和推广数据“今日累计趋势”共用。只放图表自己的样式，不改全局样式。 */
+.chart-grid { display: grid; gap: 24px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .chart-grid { grid-template-columns: minmax(0, 1fr); } }
+.chart-block { min-width: 0; }
+.chart-block-title { margin: 0 0 6px; font-size: var(--font-table); font-weight: 600; color: var(--text); }
+.chart-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin-bottom: 8px; font-size: 12px; font-weight: 400; color: var(--text-secondary); white-space: nowrap; }
+.chart-legend i { display: inline-block; margin-right: 6px; vertical-align: middle; }
+.chart-legend i.dot { width: 8px; height: 8px; border-radius: 50%; }
+.chart-legend i.line { width: 16px; height: 0; border-top: 2px solid; }
+.chart-legend b { margin-left: 8px; font-size: 15px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.chart-legend .chart-legend-side { margin-left: auto; color: var(--text-muted); }
+.chart-axis-titles { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 12px; color: var(--text-muted); }
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; overflow: visible; }
+.chart text { font-size: 11px; fill: var(--text-muted); font-variant-numeric: tabular-nums; }
+.chart .chart-gridline { stroke: var(--divider); stroke-width: 1; }
+.chart .chart-axis { stroke: var(--border); stroke-width: 1; }
+.chart .chart-cross { stroke: var(--border-strong); stroke-width: 1; }
+.chart .chart-empty { font-size: 13px; }
+.chart-tip { position: absolute; top: 4px; z-index: 2; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow-pop); font-size: 12px; white-space: nowrap; pointer-events: none; }
+.chart-tip-title { margin-bottom: 4px; color: var(--text-muted); }
+.chart-tip-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; font-variant-numeric: tabular-nums; }
+.chart-tip-row i { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; vertical-align: middle; }
+.chart-tip-row b { font-weight: 600; color: var(--text); }
+/* 收起时，标题旁边直接显示三项累计值 */
+.trend-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; }
+.trend-head .chart-legend { margin-bottom: 0; }
