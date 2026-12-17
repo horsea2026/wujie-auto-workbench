@@ -279,6 +279,8 @@ export interface ConnectorStatus {
   config: ConnectorConfig;
   /** 今天已经累计加了多少预算（元），用于对照每日上限。 */
   daily_increase_used: number;
+  /** 连接器版本号，只在真实店铺模式下有；连接器文件被改动或不完整时为 null（这时 code 是 CONNECTOR_MODIFIED）。 */
+  connector_version?: string | null;
   /** 采集备用空间的状态，只在真实店铺模式下有。没开启时只有 enabled:false。 */
   standby?: {
     enabled: boolean;
