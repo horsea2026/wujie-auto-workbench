@@ -10,6 +10,7 @@ export function Settings() {
       <PageHeader title="设置" description="店铺连接、授权和安全保护的状态。" />
       <Tabs value={tab} onChange={setTab} tabs={[{ value: "shop", label: "店铺与连接" }]} />
       {error && <Callout tone="urgent" title="连接器不可用。">{error}</Callout>}
+      {status?.connector_notice && <Callout tone="warning" title="连接器需要更新。">{status.connector_notice}</Callout>}
       {status && (
         <div className="grid-2">
           <Panel title="店铺与授权">
@@ -19,6 +20,7 @@ export function Settings() {
               <div><dt>店铺账户 ID</dt><dd>{status.mode === "demo" || !status.shop ? "—" : <CopyId sensitive value={status.shop.member_id} />}</dd></div>
               <div><dt>授权</dt><dd><Badge dot tone={status.license.valid ? "normal" : "urgent"}>{status.license.valid ? "有效" : "无效"}</Badge></dd></div>
               <div><dt>授权有效期</dt><dd>{status.license.expires_at ?? "演示模式不需要授权"}</dd></div>
+              <div><dt>连接器版本</dt><dd>{status.connector_version ?? "—"}</dd></div>
             </dl>
           </Panel>
           <Panel title="安全保护" description="这两道保护由连接器执行，工作台只显示状态。">

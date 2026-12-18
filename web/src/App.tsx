@@ -45,6 +45,7 @@ export function App() {
             <strong><span className={`dot ${!status ? "" : connected ? "dot-normal" : "dot-warning"}`} />{!status ? "正在连接…" : status.mode === "demo" ? "演示店铺 · 已就绪" : connected ? "店铺 · 已连接" : "店铺 · 需要处理"}</strong>
             {status && <p>{test?.enabled ? `测试模式开 · ${test.plan_ids.length} 条测试计划` : "测试模式关 · 对全店生效"}</p>}
             {(error || (status && !connected)) && <p>{error || status?.message || "连接器没有就绪"}</p>}
+            {connected && status?.connector_notice && <p>{status.connector_notice}</p>}
             <Link className="link" to="/settings">{connected ? "查看设置" : "去处理"}</Link>
           </div>
         </aside>

@@ -281,6 +281,8 @@ export interface ConnectorStatus {
   daily_increase_used: number;
   /** 连接器版本号，只在真实店铺模式下有；连接器文件被改动或不完整时为 null（这时 code 是 CONNECTOR_MODIFIED）。 */
   connector_version?: string | null;
+  /** 课程方对当前连接器版本的提醒，例如“连接器 1.2.0 即将停用，请在 2027-01-10 前……更新”。没有提醒时为 null。只是提醒，不影响使用；建议原样显示在页面上。 */
+  connector_notice?: string | null;
   /** 采集备用空间的状态，只在真实店铺模式下有。没开启时只有 enabled:false。 */
   standby?: {
     enabled: boolean;

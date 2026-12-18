@@ -41,6 +41,8 @@ export interface ConnectorStatus {
   license: { valid: boolean; expires_at: string | null };
   config: { test_mode: { enabled: boolean; plan_ids: string[] }; limits: { max_plan_budget: number; max_single_increase: number; max_daily_increase_total: number }; pacing: { start_jitter_max_s: number; page_wait_max_s: number } };
   daily_increase_used: number;
+  /** 连接器版本号和课程方的提醒（例如“这个版本即将停用，请在某天前更新”），只在真实店铺模式下有。 */
+  connector_version?: string | null; connector_notice?: string | null;
 }
 export const StatusContext = createContext<{ status: ConnectorStatus | null; error: string; reload: () => void }>({ status: null, error: "", reload: () => {} });
 /** 店铺、授权、测试模式、安全上限。改了设置后调用 reload，外壳上的徽标会一起更新。 */
