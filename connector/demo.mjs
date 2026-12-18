@@ -7,7 +7,8 @@ import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 import { DEFAULT_CONFIG, mergeConfig, check } from "./guard.mjs";
 
-const FILE = fileURLToPath(new URL("../data/demo-store.json", import.meta.url));
+// 测试时用环境变量 DEMO_STORE_FILE 指到临时文件，不动正在使用的演示店铺。
+const FILE = process.env.DEMO_STORE_FILE || fileURLToPath(new URL("../data/demo-store.json", import.meta.url));
 const round = n => Math.round(n * 100) / 100;
 const ratio = (a, b) => (b > 0 ? round(a / b) : null);
 

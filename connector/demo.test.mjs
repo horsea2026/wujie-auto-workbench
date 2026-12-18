@@ -1,11 +1,16 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { rmSync } from "node:fs";
-import { demo } from "./demo.mjs";
+import { rmSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { check, DEFAULT_CONFIG, mergeConfig, minBudget } from "./guard.mjs";
 
-const reset = () => rmSync(new URL("../data/demo-store.json", import.meta.url), { force: true });
-after(reset); // 测试结束后恢复初始状态，不影响正在使用的演示店铺
+// 测试用自己的临时文件当演示店铺，不动 data/demo-store.json（正在使用的演示店铺的测试名单、预算、开关都保持原样）。
+const DIR = mkdtempSync(join(tmpdir(), "wujie-demo-test-"));
+process.env.DEMO_STORE_FILE = join(DIR, "demo-store.json");
+const { demo } = await import("./demo.mjs");
+const reset = () => rmSync(process.env.DEMO_STORE_FILE, { force: true });
+after(() => rmSync(DIR, { recursive: true, force: true }));
 
 test("采数：计划、单元、商品、店铺都有数据", async () => {
   reset();
